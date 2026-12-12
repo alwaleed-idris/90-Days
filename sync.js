@@ -19,10 +19,10 @@ async function call(method,body){
  if(!r.ok)throw new Error(ERR[r.status]||'تعذّر الاتصال ('+r.status+')');return r.json()}
 
 function stamp(){last=Date.now();try{localStorage.setItem(ST,last)}catch(e){};err=''}
-function rerender(){try{fill();paint();applyTheme();if(page==2)structR();if(page==3)tasksR();if(page==5)setR();tbar()}catch(e){}}
+function rerender(){try{fill();paint();applyTheme();if(page==2)structR();if(page==3)tasksR();if(page==4)incR();if(page==5)setR();if(page==6)mtR();if(page==7)fxR();tbar()}catch(e){}}
 
 const strip=o=>JSON.stringify(Object.assign({},o,{_t:0}));
-const hasData=o=>!!(Object.keys(o.tasks||{}).length||(o.inc||[]).length||(o.log||[]).length||(o.ideas||[]).length);
+const hasData=o=>!!(Object.keys(o.tasks||{}).length||(o.inc||[]).length||(o.log||[]).length||(o.ideas||[]).length||(o.wd||[]).length||(o.fx&&o.fx.tx||[]).length);
 async function pull(){
  const d=(await call('GET')).data;
  // first sync on this device: when both copies hold real data and differ, the person picks which one to keep
