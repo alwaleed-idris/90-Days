@@ -164,3 +164,9 @@ function dashTasks(){const el=$('dTk');if(!el)return;const k=iso(new Date()),L=(
  +(open.slice(0,3).map(t=>`<div class="tk"><button class="ck" onclick="tt('${k}','${t.id}','done');dashTasks()" aria-label="تم">${IC}</button><span class="tx">${esc(t.t)}<small>${t.s?t.s+' – '+t.e:'غير مجدولة'}</small></span><button class="x ib" aria-label="ابدأ المؤقت" onclick="sw('${k}','${t.id}')"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>`).join('')
  ||`<div class="sub" style="padding:8px 0">${L.length?'أنجزت كل مهام اليوم 👏':'لا مهام لليوم بعد.'}</div>`)
  +`<button class="btn g" style="width:100%;margin-top:10px" onclick="td=new Date();go(3)">${L.length?'كل مهام اليوم':'خطط ليومك'}</button>`}
+
+/* dashboard: this month's focus tasks */
+function dashMt(){const el=$('dMt');if(!el)return;const m=iso(new Date()).slice(0,7),L=S.mt[m]||[],dn=L.filter(x=>x.done).length;
+ el.innerHTML=`<div class="row sp"><h2 style="margin:0">تركيز هذا الشهر</h2><span class="sub">${L.length?dn+' من '+L.length+' منجزة':''}</span></div>`
+ +(L.length?L.slice(0,3).map(x=>`<div class="tk ${x.done?'d':''}"><span class="tx" style="font-weight:600">${x.done?'✓ ':''}${esc(x.t)}</span></div>`).join(''):'<div class="sub" style="padding:8px 0">حدد مهمة أو مهمتين تركز عليهما هذا الشهر.</div>')
+ +`<div class="row" style="margin-top:10px"><button class="btn g" onclick="mtM=iso(new Date()).slice(0,7);go(6)">مهام الشهر</button><button class="btn g" onclick="go(2)">هيكل المهام</button></div>`}
