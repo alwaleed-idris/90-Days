@@ -101,3 +101,6 @@ body.lilyp{background:#0B0A14;color:#fff}body.lilyp nav.tabs button{color:#8A86A
 .appicon{width:110px;height:110px;border-radius:26px;background:linear-gradient(145deg,#9D87FF,#6A48F5);position:relative;box-shadow:0 18px 40px rgba(106,72,245,.35)}
 [dir=rtl] .flip svg{transform:scaleX(-1)}.flip{display:inline-flex}
 html:has(body.lilyp){background:#0B0A14}
+.lilyv .mic.call{width:78px;height:78px}.lilyv .mic.call.live{background:#D93D4A;box-shadow:0 0 0 10px rgba(217,61,74,.18)}
+.lilyv .ctl .ib.rec{background:#D93D4A;border-color:#D93D4A}
+[dir=ltr] .lilyv .ctl{flex-direction:row-reverse}

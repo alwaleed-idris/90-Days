@@ -42,7 +42,7 @@ function fresh() {
     periods: ['', '', '', '', '', ''], padj: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, routine: [], days: {},
     minDone: 3, minFocus: 25, fh: 4, focus: [], timer: null,
     money: { cur: 'EGP', rate: 50, split: false, wallets: [{ id: 'main', n: '', pct: 100 }], tx: [] },
-    archive: [], lily: { model: 'claude-haiku-5-5', voice: true, v: 2 }, chat: [], nt: { period: true, prayer: true }
+    archive: [], lily: { model: 'claude-haiku-5-5', voice: false, gvoice: 'Sulafat', v: 3 }, chat: [], nt: { period: true, prayer: true }
   };
 }
 function load(o) {
@@ -52,7 +52,8 @@ function load(o) {
   S2.lily = Object.assign(fresh().lily, o.lily || {});
   S2.loc = Object.assign(fresh().loc, o.loc || {});
   S2.padj = Object.assign(fresh().padj, o.padj || {});
-  if (S2.lily.v !== 2) { S2.lily.model = 'claude-haiku-5-5'; S2.lily.v = 2 }
+  if ((S2.lily.v || 0) < 2) S2.lily.model = 'claude-haiku-5-5';
+  if ((S2.lily.v || 0) < 3) { S2.lily.voice = false; S2.lily.gvoice = S2.lily.gvoice || 'Sulafat'; S2.lily.v = 3 }
   S2.nt = Object.assign(fresh().nt, o.nt || {});
   while (S2.phases.length < 6) S2.phases.push([]);
   return S2;
@@ -178,6 +179,8 @@ const IC = {
   play: '<path d="M7 5l12 7-12 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', box: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
+  phone: '<path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  hang: '<path d="M3 13.5c5-4.7 13-4.7 18 0l-2.3 2.6-3.7-1.6v-2.6a12 12 0 0 0-6 0v2.6L5.3 16.1z"/>',
   wave: '<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>'
 };
@@ -481,9 +484,12 @@ ${S.money.split ? `<div class="list">${S.money.wallets.map((w, i) => `<div class
 <div class="grid2"><button class="btn gl" onclick="useMyLoc()">${L('استخدم موقعي', 'Use my location')}</button><label class="f">${L('طريقة الحساب', 'Method')}<select class="in" onchange="S.loc.method=this.value;save();render()">${[['egypt', L('الهيئة المصرية', 'Egyptian')], ['mwl', L('رابطة العالم الإسلامي', 'Muslim World League')], ['makkah', L('أم القرى', 'Umm al-Qura')], ['karachi', L('كراتشي', 'Karachi')], ['isna', 'ISNA']].map(m => `<option value="${m[0]}" ${S.loc.method === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label></div>
 <div class="grid3"><label class="f">${L('مهام اليوم المكتمل', 'Tasks for a full day')}<input class="in" inputmode="numeric" value="${S.minDone}" onchange="S.minDone=Math.max(1,num(this.value));save()"></label><label class="f">${L('أو دقائق تركيز', 'or focus minutes')}<input class="in" inputmode="numeric" value="${S.minFocus}" onchange="S.minFocus=Math.max(5,num(this.value));save()"></label><label class="f">${L('ساعات تركيز يومية', 'Daily focus hours')}<input class="in" inputmode="decimal" value="${S.fh}" onchange="S.fh=Math.max(.5,num(this.value));save()"></label></div>
 <h2 style="margin-top:6px">${L('ليلي', 'Lily')}</h2>
-<label class="f">${L('مفتاح Claude API الخاص بك (يبقى على هذا الجهاز فقط)', 'Your Claude API key (stays on this device only)')}<input class="in" type="password" dir="ltr" placeholder="${hasKey ? '••••••••' : 'sk-ant-…'}" onchange="try{localStorage.setItem(LK,this.value.trim())}catch(e){};toast(L('حُفظ المفتاح','Key saved'))"></label>
+<p class="sm mute" style="margin:0">${L('المكالمة الصوتية مع ليلي تعمل بمفتاح Gemini، والرسائل المكتوبة والصوتية تعمل بمفتاح Claude. يبقى المفتاحان على هذا الجهاز فقط.', 'Voice calls with Lily use a Gemini key; typed and voice messages use a Claude key. Both stay on this device only.')}</p>
+<label class="f">${L('مفتاح Gemini (للمكالمة)', 'Gemini key (for calls)')}<input class="in" type="password" dir="ltr" placeholder="${window.LILY && LILY.geminiKey() ? '••••••••' : 'AIza…'}" onchange="try{localStorage.setItem('sixm-gemini-key',this.value.trim())}catch(e){};toast(L('حُفظ المفتاح','Key saved'))"></label>
+<label class="f">${L('صوت ليلي في المكالمة', "Lily's voice on calls")}<select class="in" onchange="S.lily.gvoice=this.value;save()">${(window.LILY ? LILY.voices() : []).map(v => `<option value="${v[0]}" ${S.lily.gvoice === v[0] ? 'selected' : ''}>${v[0]} · ${v[1]}</option>`).join('')}</select></label>
+<label class="f">${L('مفتاح Claude (للرسائل)', 'Claude key (for messages)')}<input class="in" type="password" dir="ltr" placeholder="${hasKey ? '••••••••' : 'sk-ant-…'}" onchange="try{localStorage.setItem(LK,this.value.trim())}catch(e){};toast(L('حُفظ المفتاح','Key saved'))"></label>
 <div class="grid2"><label class="f">${L('النموذج', 'Model')}<select class="in" onchange="S.lily.model=this.value;save()">${[['claude-haiku-5-5', 'Haiku 5.5 · ' + L('الأوفر', 'cheapest')], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-opus-5-5', 'Opus 5.5 · ' + L('الأذكى', 'smartest')]].map(m => `<option value="${m[0]}" ${S.lily.model === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label>
-<label class="f">${L('صوت ليلي', 'Lily speaks')}<select class="in" onchange="S.lily.voice=this.value==='1';save()"><option value="1">${L('نعم', 'Yes')}</option><option value="0" ${S.lily.voice ? '' : 'selected'}>${L('نص فقط', 'Text only')}</option></select></label></div>
+<label class="f">${L('قراءة ردود الرسائل بصوت الهاتف', 'Read message replies aloud')}<select class="in" onchange="S.lily.voice=this.value==='1';save()"><option value="0">${L('لا، نص فقط', 'No, text only')}</option><option value="1" ${S.lily.voice ? 'selected' : ''}>${L('نعم', 'Yes')}</option></select></label></div>
 <h2 style="margin-top:6px">${L('حسابك وبياناتك', 'Account and data')}</h2>
 ${window.SYNC ? SYNC.rows() : ''}
 <div class="grid2"><button class="btn gl" onclick="exportData()">${L('تصدير نسخة', 'Export backup')}</button><button class="btn gl" onclick="importData()">${L('استيراد نسخة', 'Import backup')}</button></div>

@@ -238,14 +238,128 @@ Ground every answer in the app data below. You can control the whole app with th
   }
   function push(r, t) { S.chat.push({ r, t, ts: Date.now() }); if (S.chat.length > 120) S.chat = S.chat.slice(-120); save(); paintMsgs() }
 
+  /* ---------- live voice call (Gemini Live) ----------
+     A two-way spoken conversation like a phone call: the microphone streams to Gemini Live, Lily answers with
+     her own voice, and either side can cut in (Gemini's voice detection stops her the moment you speak).
+     She uses the same app tools as the text chat. The Gemini key stays on this device (localStorage sixm-gemini-key). */
+  const GK = 'sixm-gemini-key';
+  const geminiKey = () => { try { return localStorage.getItem(GK) || '' } catch (e) { return '' } };
+  const VOICES = () => [['Sulafat', L('دافئ', 'Warm')], ['Enceladus', L('مبحوح وعميق', 'Husky, deep')], ['Achernar', L('ناعم وقريب', 'Soft, close')], ['Gacrux', L('ناضج وعميق', 'Mature, deep')], ['Vindemiatrix', L('هادئ', 'Calm')], ['Despina', L('مخملي', 'Velvety')], ['Aoede', L('خفيف', 'Breezy')]];
+  const STYLE = 'Speak in a warm, low, slightly husky and breathy voice. Relaxed pace, close to the microphone, like a calm late-night radio host. Smile a little.';
+  const LV = { ws: null, inCtx: null, outCtx: null, stream: null, node: null, srcs: [], next: 0, model: null, on: false, u: '', a: '', talking: false, buf: [] };
+  const live = () => LV.on;
+  async function liveModel(k) {
+    const j = await (await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': k } })).json().catch(() => ({}));
+    if (j.error) throw new Error(j.error.status === 'INVALID_ARGUMENT' || j.error.code === 400 ? L('مفتاح Gemini غير صحيح', 'The Gemini key is not valid') : j.error.message);
+    const ms = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('bidiGenerateContent')).map(m => m.name);
+    return ms.find(n => /native-audio.*latest/.test(n)) || ms.find(n => /native-audio/.test(n)) || ms[0] || 'models/gemini-2.5-flash-native-audio-preview-09-2025';
+  }
+  // Anthropic-style tool schemas -> Gemini function declarations
+  const up = s => { if (!s || typeof s !== 'object') return s; const o = {}; for (const [k, v] of Object.entries(s)) o[k] = k === 'type' ? String(v).toUpperCase() : k === 'properties' ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, up(b)])) : k === 'items' ? up(v) : v; return o };
+  const fnDecls = () => TOOLS.map(t => ({ name: t.name, description: t.description, ...(Object.keys(t.input_schema.properties || {}).length ? { parameters: up(t.input_schema) } : {}) }))
+    .concat([{ name: 'get_app_data', description: 'Read the latest app data (tasks, goals, money, times) after changes.' }]);
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s) };
+  function flush() { LV.srcs.forEach(s => { try { s.stop() } catch (e) { } }); LV.srcs = []; LV.next = 0; LV.talking = false }
+  function playPCM(data) {
+    const c = LV.outCtx, bin = atob(data), n = bin.length >> 1, buf = c.createBuffer(1, n, 24000), ch = buf.getChannelData(0);
+    for (let j = 0; j < n; j++) { const v = bin.charCodeAt(2 * j) | bin.charCodeAt(2 * j + 1) << 8; ch[j] = (v > 32767 ? v - 65536 : v) / 32768 }
+    const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination);
+    LV.next = Math.max(LV.next, c.currentTime + .03); s.start(LV.next); LV.next += buf.duration;
+    LV.srcs.push(s); s.onended = () => { LV.srcs = LV.srcs.filter(x => x !== s); if (!LV.srcs.length && LV.on) { LV.talking = false; setSt('listening') } };
+    if (!LV.talking) { LV.talking = true; setSt('speaking') }
+  }
+  function commit() {
+    if (LV.u.trim()) push('u', LV.u.trim()); if (LV.a.trim()) push('a', LV.a.trim());
+    LV.u = ''; LV.a = ''; partial = ''; paintLive();
+  }
+  async function micStart() {
+    const ctx = LV.inCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    const src = ctx.createMediaStreamSource(LV.stream);
+    const send = f32 => {
+      if (!LV.ws || LV.ws.readyState !== 1) return;
+      const i16 = new Int16Array(f32.length); for (let i = 0; i < f32.length; i++) { const v = Math.max(-1, Math.min(1, f32[i])); i16[i] = v < 0 ? v * 32768 : v * 32767 }
+      LV.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(new Uint8Array(i16.buffer)), mimeType: 'audio/pcm;rate=16000' } } }));
+    };
+    let acc = [], len = 0; const take = ch => { acc.push(ch); len += ch.length; if (len >= 1600) { const o = new Float32Array(len); let p = 0; acc.forEach(a => { o.set(a, p); p += a.length }); acc = []; len = 0; send(o) } };
+    if (ctx.audioWorklet) {
+      const code = 'class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("lily-mic",P)';
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+      LV.node = new AudioWorkletNode(ctx, 'lily-mic'); LV.node.port.onmessage = e => take(e.data); src.connect(LV.node);
+    } else { LV.node = ctx.createScriptProcessor(2048, 1, 1); LV.node.onaudioprocess = e => take(e.inputBuffer.getChannelData(0).slice(0)); src.connect(LV.node); LV.node.connect(ctx.destination) }
+  }
+  async function liveStart() {
+    const k = geminiKey();
+    if (!k) { err = L('أضف مفتاح Gemini من تقدّمي ثم الإعدادات لتبدأ المكالمة.', 'Add your Gemini key in Progress, then Settings, to start the call.'); return setSt('idle') }
+    stopSpeak(); stopListen(); err = ''; LV.on = true; setSt('connecting');
+    try {
+      LV.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      LV.outCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+      LV.model = LV.model || await liveModel(k);
+    } catch (e) { liveEnd(e && e.name === 'NotAllowedError' ? L('اسمح للتطبيق باستخدام الميكروفون', 'Allow the app to use the microphone') : (e.message || String(e))); return }
+    if (!LV.on) return liveEnd();
+    const ws = LV.ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(k));
+    ws.onopen = () => ws.send(JSON.stringify({
+      setup: {
+        model: LV.model,
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.lily.gvoice || 'Sulafat' } } } },
+        systemInstruction: { parts: [{ text: SYSTEM + '\nThis is a live voice call. ' + STYLE + ' Keep each turn short and natural, like talking with a close friend; it is fine to be interrupted. Speak the same language and dialect the person uses.\nApp data at the start of the call:\n' + snapshot() }] },
+        tools: [{ functionDeclarations: fnDecls() }],
+        inputAudioTranscription: {}, outputAudioTranscription: {}
+      }
+    }));
+    ws.onmessage = async e => {
+      if (LV.ws !== ws) return;
+      let m; try { m = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()) } catch (x) { return }
+      if (m.setupComplete) {
+        try { await micStart() } catch (x) { return liveEnd(L('تعذّر تشغيل الميكروفون', 'Could not start the microphone')) }
+        setSt('listening');
+        ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '(The call just started. Greet me in one short sentence by name and tell me the one most useful thing about my day right now.)' }] }], turnComplete: true } }));
+        return;
+      }
+      const sc = m.serverContent;
+      if (sc) {
+        if (sc.interrupted) { flush(); if (LV.a.trim()) { push('a', LV.a.trim() + ' …'); LV.a = '' } setSt('listening') }
+        if (sc.inputTranscription && sc.inputTranscription.text) { LV.u += sc.inputTranscription.text; partial = LV.u; paintLive() }
+        if (sc.outputTranscription && sc.outputTranscription.text) { if (LV.u.trim()) { push('u', LV.u.trim()); LV.u = ''; partial = ''; paintLive() } LV.a += sc.outputTranscription.text }
+        for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && p.inlineData.data) playPCM(p.inlineData.data);
+        if (sc.turnComplete) commit();
+      }
+      if (m.toolCall) {
+        if (LV.u.trim()) { push('u', LV.u.trim()); LV.u = ''; partial = ''; paintLive() }
+        const out = (m.toolCall.functionCalls || []).map(fc => {
+          let r; if (fc.name === 'get_app_data') r = ['', snapshot()];
+          else if (fc.name === 'open_tab') r = ['', 'not possible during the call; the person can end the call to open other screens'];
+          else try { r = run(fc.name, fc.args || {}) } catch (x) { r = ['', 'error: ' + x.message] }
+          if (r[0]) push('act', r[0]);
+          return { id: fc.id, name: fc.name, response: { result: r[1] } };
+        });
+        ws.send(JSON.stringify({ toolResponse: { functionResponses: out } }));
+      }
+      if (m.goAway) { /* the server will close soon; the person can call again */ }
+    };
+    ws.onerror = () => { };
+    ws.onclose = e => { if (LV.ws === ws && LV.on) liveEnd(e.code === 1000 ? '' : L('انقطعت المكالمة', 'The call dropped') + (e.reason ? ': ' + e.reason : ' (' + e.code + ')')) };
+  }
+  function liveEnd(msg) {
+    const ws = LV.ws; LV.ws = null; LV.on = false;
+    try { ws && ws.close(1000) } catch (e) { }
+    flush(); commit();
+    try { LV.node && LV.node.disconnect() } catch (e) { } LV.node = null;
+    try { LV.inCtx && LV.inCtx.close() } catch (e) { } LV.inCtx = null;
+    try { LV.outCtx && LV.outCtx.close() } catch (e) { } LV.outCtx = null;
+    if (LV.stream) LV.stream.getTracks().forEach(t => t.stop()); LV.stream = null;
+    err = msg || ''; setSt('idle');
+  }
+
   /* ---------- view ---------- */
   function setSt(s) { st = s; if (tab !== 'lily') return; paintTop() }
-  const eyesFor = () => st === 'listening' ? 'excited' : st === 'thinking' ? 'open' : st === 'speaking' ? 'happy' : null;
+  const eyesFor = () => st === 'listening' ? (live() ? 'open' : 'excited') : st === 'thinking' || st === 'connecting' ? 'open' : st === 'speaking' ? 'happy' : null;
   function top() {
     const ps = petState(eyesFor());
-    const label = { idle: call ? L('اضغط على ليلي لتتحدث', 'Tap Lily to talk') : L('اضغط على ليلي أو الميكروفون لتتحدث', 'Tap Lily or the mic to talk'), listening: L('أسمعك…', 'Listening…'), thinking: L('أفكّر…', 'Thinking…'), speaking: L('اضغط على ليلي لمقاطعتها', 'Tap Lily to interrupt') }[st];
+    const label = live() ? { connecting: L('أتصل بليلي…', 'Calling Lily…'), listening: L('أنا أسمعك، تكلّم بحرية', "I'm listening, just talk"), speaking: L('قاطعها متى شئت بالكلام', 'Just speak to interrupt her'), idle: '' }[st] || ''
+      : { idle: L('اضغط زر المكالمة لتتحدث مع ليلي', 'Press the call button to talk with Lily'), connecting: '', listening: L('أسجّل رسالتك… اضغط مرة أخرى للإرسال', 'Recording your message… press again to send'), thinking: L('أفكّر…', 'Thinking…'), speaking: '' }[st];
     const sti = streakInfo();
-    return `<button class="lp" style="all:unset;cursor:pointer;display:block" aria-label="${L('تحدّث مع ليلي', 'Talk to Lily')}" onclick="LILY.tap()">${PET.svg({ ...ps, size: 200, talking: st === 'speaking' })}</button>
+    return `<button class="lp" style="all:unset;cursor:pointer;display:block" aria-label="${L('تحدّث مع ليلي', 'Talk to Lily')}" onclick="LILY.tap()">${PET.svg({ ...ps, size: 200, talking: st === 'speaking' })}</button>${live() ? `<div class="xs" style="color:#C9BAFF;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#3DDC84;display:inline-block"></span>${L('مكالمة مع ليلي', 'On a call with Lily')}</div>` : ''}
 <div class="sm" style="color:#B9B5CC;text-align:center;min-height:20px" aria-live="polite">${err ? `<span style="color:#FF8A95">${esc(err)}</span>` : label}</div>
 <div id="lyLive" class="sm" style="color:#fff;text-align:center;min-height:20px">${esc(partial)}</div>
 <div class="row xs" style="color:#8A86A0;gap:12px"><span>${ic('flame', 14)} ${L(`${sti.s} يومًا`, `${sti.s} days`)}</span><span>${L('مرحلة', 'Phase')} ${PHASES()[phaseI()]}</span></div>`;
@@ -265,10 +379,12 @@ Ground every answer in the app data below. You can control the whole app with th
 ${typing ? `<form class="say" onsubmit="event.preventDefault();LILY.type()"><input id="lyIn" placeholder="${L('اكتب لليلي…', 'Message Lily…')}" autocomplete="off"><button class="mic" style="width:50px;height:50px" aria-label="${L('إرسال', 'Send')}">${ic('send', 20)}</button></form>` : ''}
 <div class="ctl" id="lyCtl">${ctl()}</div></div>`;
   }
+  // center: the live call; on the right (start side in Arabic): a voice message; on the left: typing
   function ctl() {
-    return `<button class="ib" aria-label="${typing ? L('إخفاء لوحة المفاتيح', 'Hide keyboard') : L('اكتب', 'Type')}" onclick="LILY.kbd()">${ic('kbd', 20)}</button>
-<button class="mic ${st === 'listening' ? 'live' : ''}" aria-label="${st === 'listening' ? L('توقف عن الاستماع', 'Stop listening') : L('تحدّث', 'Talk')}" onclick="LILY.mic()">${ic(st === 'listening' ? 'stop' : 'mic', 26)}</button>
-<button class="ib" style="${call ? 'background:var(--acc);border-color:var(--acc)' : ''}" aria-pressed="${call}" aria-label="${L('محادثة مستمرة', 'Live conversation')}" title="${L('محادثة مستمرة: تستمع ليلي تلقائيًا بعد كل رد', 'Live conversation: Lily listens again after each reply')}" onclick="LILY.call()">${ic('wave', 20)}</button>`;
+    const rec = !live() && st === 'listening';
+    return `<button class="ib ${rec ? 'rec' : ''}" aria-label="${rec ? L('أرسل الرسالة الصوتية', 'Send voice message') : L('رسالة صوتية', 'Voice message')}" ${live() ? 'disabled style="opacity:.35"' : ''} onclick="LILY.mic()">${ic(rec ? 'send' : 'mic', 20)}</button>
+<button class="mic call ${live() ? 'live' : ''}" aria-label="${live() ? L('إنهاء المكالمة', 'End call') : L('اتصل بليلي', 'Call Lily')}" onclick="LILY.call()">${ic(live() ? 'hang' : 'phone', 28)}</button>
+<button class="ib" aria-label="${typing ? L('إخفاء لوحة المفاتيح', 'Hide keyboard') : L('اكتب', 'Type')}" ${live() ? 'disabled style="opacity:.35"' : ''} onclick="LILY.kbd()">${ic('kbd', 20)}</button>`;
   }
   function paintTop() { const t = $('lyTop'); if (t) t.innerHTML = top(); const c = $('lyCtl'); if (c) c.innerHTML = ctl() }
   function paintLive() { const e = $('lyLive'); if (e) e.textContent = partial }
@@ -277,12 +393,13 @@ ${typing ? `<form class="say" onsubmit="event.preventDefault();LILY.type()"><inp
   window.LILY = {
     view, send,
     after() { scrollTo(0, document.body.scrollHeight); if (typing) { const i = $('lyIn'); i && i.focus() } },
-    tap() { if (st === 'speaking') { stopSpeak(); listen() } else if (st === 'listening') stopListen(); else if (st === 'idle') listen() },
-    mic() { if (st === 'listening') stopListen(); else { stopSpeak(); listen() } },
-    call() { call = !call; if (call && st === 'idle') listen(); else if (!call && st === 'listening') { stopListen() } paintTop() },
+    tap() { if (live()) return; if (st === 'speaking') stopSpeak(), setSt('idle'); else if (st === 'idle') liveStart() },
+    mic() { if (live()) return; if (st === 'listening') stopListen(); else { stopSpeak(); listen() } },
+    call() { if (live()) liveEnd(); else liveStart() },
+    voices: VOICES, geminiKey,
     kbd() { typing = !typing; render() },
     type() { const i = $('lyIn'); const v = i.value; i.value = ''; stopSpeak(); send(v) },
     clear() { if (!confirm(L('مسح المحادثة مع ليلي؟', 'Clear the chat with Lily?'))) return; S.chat = []; hist = []; save(); render() },
-    leave() { call = false; stopListen(); stopSpeak(); st = 'idle' }
+    leave() { call = false; if (live()) liveEnd(); stopListen(); stopSpeak(); st = 'idle' }
   };
 })();
