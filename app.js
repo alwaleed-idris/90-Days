@@ -212,7 +212,7 @@ function vWelcome() {
 <div class="seg" style="width:100%;max-width:300px;margin-top:10px"><button class="${LANG === 'ar' ? 'on' : ''}" onclick="S.lang='ar';render()">العربية</button><button class="${LANG === 'en' ? 'on' : ''}" onclick="S.lang='en';render()">English</button></div>
 <div style="flex:1"></div>
 <button class="btn full" onclick="ob.step=1;render()">${L('ابدأ رحلتك', 'Start your journey')}</button>
-<button class="btn ln" onclick="openSheet('sync')">${L('لدي بيانات على جهاز آخر', 'I have data on another device')}</button></div>`;
+<button class="btn ln" onclick="openSheet('sync')">${L('لدي حساب: سجّل الدخول بجوجل', 'I have an account: sign in with Google')}</button></div>`;
   if (st === 1) return `<div class="stack" style="padding-top:30px">
 ${obBack(0)}<span class="mute sm">${L('الخطوة 1 من 3', 'Step 1 of 3')}</span><h1>${L('من أنت، ومتى تبدأ؟', 'Who are you, and when do you start?')}</h1>
 <label class="f">${L('اسمك', 'Your name')}<input class="in" id="obName" value="${esc(S.name)}" autocomplete="given-name" oninput="S.name=this.value"></label>
@@ -490,7 +490,7 @@ ${window.SYNC ? SYNC.rows() : ''}
 <button class="btn ln" style="color:var(--bad)" onclick="if(confirm(L('مسح كل البيانات على هذا الجهاز؟','Erase all data on this device?'))){localStorage.removeItem(K);location.reload()}">${L('مسح كل البيانات', 'Erase all data')}</button>
 <p class="xs mute" style="text-align:center;margin:0">${L('6 أشهر', '6 Months')} · v${window.APPV || '1'}</p>`;
   },
-  sync() { return `${hd(L('المزامنة', 'Sync'))}${window.SYNC ? SYNC.rows() : ''}` },
+  sync() { return `${hd(L('تسجيل الدخول', 'Sign in'))}${window.SYNC ? SYNC.rows() : ''}` },
   finish() {
     return `${hd(L('إنهاء الرحلة', 'Finish the journey'))}<p class="sm mute" style="margin:0">${L('سنحفظ رحلتك في بطاقة صغيرة في "رحلاتي"، ونصدّر تقريرًا كاملًا، ثم تبدأ رحلة جديدة. تبقى أموالك وهيكل يومك كما هي.', 'We keep your journey as a small card in "My journeys", export a full report, then start a new journey. Your money and day structure stay.')}</p>
 <label class="f">${L('عنوان الرحلة: ماذا تغيّر فيك؟', 'Headline: what changed in you?')}<input class="in" id="fH" placeholder="${L('مثال: أطلقت مشروعي وادخرت 3,000$', 'e.g. Launched my project and saved $3,000')}"></label>
