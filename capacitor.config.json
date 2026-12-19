@@ -1,9 +1,9 @@
 {
-  "appId": "com.alwaleed.ninetydays",
-  "appName": "90 Day Game",
+  "appId": "com.alwaleed.sixmonths",
+  "appName": "6 Months",
   "webDir": "www",
-  "android": { "backgroundColor": "#f2f1ed" },
+  "android": { "backgroundColor": "#F4F2FC" },
   "plugins": {
-    "LocalNotifications": { "smallIcon": "ic_stat_notify", "iconColor": "#2a2a2a" }
+    "LocalNotifications": { "smallIcon": "ic_stat_notify", "iconColor": "#6A4DF0" }
   }
 }
