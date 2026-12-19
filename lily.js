@@ -10,6 +10,7 @@
   let st = 'idle';          // idle | listening | thinking | speaking
   let call = false;         // live conversation: listen again after each reply
   let typing = false, partial = '', err = '';
+  let pendingTab = null;
   let rec = null, nativeSR = null, nativeTTS = null, srHandles = [];
 
   /* ---------- device voice ---------- */
@@ -77,29 +78,34 @@
       `Now: ${new Date().toString().slice(0, 21)} (local). Person's name: ${S.name || 'unknown'}. App language: ${LANG === 'ar' ? 'Arabic' : 'English'}.`,
       `Journey: day ${dayN()} of 180, started ${S.start}. Phase ${pi + 1} of 6: ${PHASES()[pi]}.`,
       `Streak: ${sti.s} days (best ${sti.best}), freeze days left this month ${sti.freezes}, missed days in a row ${sti.missed}. A day is complete with ${S.minDone} done tasks or ${S.minFocus} focus minutes. Today complete: ${complete(k)}.`,
+      `Prayer times today: ${PRAY().map(([n]) => n + ' ' + hm(prayers()[n]) + (S.padj[n] ? ' (adjusted ' + S.padj[n] + ' min)' : '')).join(', ')}.`,
       `Day periods (between prayers), index: time, title. Current period index ${cp.i}.`,
       ...w.map(x => `  ${x.i}: ${hm(x.s)}-${hm(x.e)} ${x.n}${x.t ? ' = ' + x.t : ''}`),
       `Today's tasks (id | period | done | goal):`,
-      ...(d.tasks.length ? d.tasks.map(t => `  ${t.id} | ${t.p} | ${t.done ? 'done' : 'open'} | ${t.t}${t.gid ? ' | goal ' + t.gid : ''}`) : ['  none']),
-      `Daily routine: ${S.routine.map(r => r.t + ' (period ' + r.p + ')').join('; ') || 'none'}.`,
+      ...(d.tasks.length ? d.tasks.map(t => `  ${t.id} | ${t.p}${t.s != null ? ' ' + tRange(t) : ''} | ${t.done ? 'done' : 'open'} | ${t.t}${t.gid ? ' | goal ' + t.gid : ''}`) : ['  none']),
+      `Daily routine (id | period/time | title): ${S.routine.map(r => `${r.id} | ${r.s != null ? tRange(r) : 'period ' + r.p} | ${r.t}`).join('; ') || 'none'}.`,
+      `Settings: complete day = ${S.minDone} tasks or ${S.minFocus} focus min; daily focus target ${S.fh} h; city ${S.loc.city}; language setting ${S.lang}. Open tab: ${tab}.`,
       `Focus today: ${focusOn(k)} min of a ${S.fh} h daily target. Timer: ${T ? (T.run ? 'running' : 'paused') + ', ' + Math.round(timerLeft(T) / 60e3) + ' min left' + (T.tid ? ', task ' + T.tid : '') : 'off'}.`,
       `Journey goals (id | progress):`,
       ...(S.goals.length ? S.goals.map(g => { const p = goalProg(g); return `  ${g.id} | ${Math.round(p.p * 100)}% (${p.txt}) | ${g.t}${g.metric === 'money' ? ' | measured by money balance' : ''}` }) : ['  none']),
       `Phase goals this phase: ${S.phases[pi].map(x => `${x.t} (${x.tasks.filter(t => t.done).length}/${x.tasks.length} tasks)`).join('; ') || 'none'}.`,
       `Money (all in USD; local currency ${S.money.cur}, last rate ${S.money.rate} ${S.money.cur} per USD): balance ${moneyTotal().toFixed(2)}, this month income ${inc.toFixed(2)}, spending ${out.toFixed(2)}.`,
-      `Wallets: ${S.money.split ? S.money.wallets.map(x => `${x.id} "${wName(x)}" ${x.pct}% balance ${walletBal(x.id).toFixed(2)}`).join('; ') : 'single wallet'}.`,
-      `Last entries: ${S.money.tx.slice(0, 6).map(t => `${t.k} ${t.type === 'in' ? '+' : '-'}${t.usd} ${t.cat} ${t.note}`).join('; ') || 'none'}.`,
+      `Wallet splitting: ${S.money.split ? 'on' : 'off'}. Wallets: ${S.money.split ? S.money.wallets.map(x => `${x.id} "${wName(x)}" ${x.pct}% balance ${walletBal(x.id).toFixed(2)}`).join('; ') : 'single wallet'}.`,
+      `Last entries (id date amountUSD category note): ${S.money.tx.slice(0, 8).map(t => `${t.id} ${t.k} ${t.type === 'in' ? '+' : '-'}${t.usd} ${t.cat} ${t.note}`).join('; ') || 'none'}.`,
       `Expense categories: ${CATS().map(c => c[0]).join(', ')}.`
     ].join('\n');
   }
   const SYSTEM = `You are Lily, the assistant inside "6 Months", an app for a six-month journey to change one's life: 6 phases of 30 days (Foundation, Building, Momentum, Expansion, Mastery, Harvest), goals, a day divided by prayer times, a focus timer, streaks, and a USD money tracker.
 You talk with the person mostly by voice. Reply in the language they use (Arabic or English; for Arabic, plain modern Arabic). Keep replies short and spoken: one to three sentences, no lists, no markdown, no emoji. Sound warm, direct and encouraging, like a close assistant who knows their plan.
-Ground every answer in the app data below. When they ask you to do something in the app, do it with the tools, then confirm in a few words. If something is ambiguous (which task, how much), ask one short question. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
+Ground every answer in the app data below. You can control the whole app with the tools: tasks (with start and end times or a period), routine, focus timer, day structure and prayer times, goals, money, wallets, settings and which tab is open. When they ask you to do something, do it with the tools right away, then confirm in a few words. Times are 24-hour "HH:MM"; turn "after Asr" or "3 pm" into a time or a period using the prayer times. If something is ambiguous (which task, how much), ask one short question. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
 
   /* ---------- tools ---------- */
   const P = { type: 'integer', minimum: 0, maximum: 5, description: 'Day period index 0-5 (see the periods list)' };
+  const HM = { type: 'string', description: '24-hour time HH:MM' };
   const TOOLS = [
-    { name: 'add_task', description: 'Add a task to today (or a future date). Optionally make it a daily routine.', input_schema: { type: 'object', properties: { title: { type: 'string' }, period: P, goal_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' }, routine: { type: 'boolean' } }, required: ['title'] } },
+    { name: 'add_task', description: 'Add a task to today (or a future date), optionally with a start and end time. Optionally make it a daily routine.', input_schema: { type: 'object', properties: { title: { type: 'string' }, start: HM, end: HM, period: P, goal_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' }, routine: { type: 'boolean' } }, required: ['title'] } },
+    { name: 'edit_task', description: "Change a task's title, time, period or goal.", input_schema: { type: 'object', properties: { task_id: { type: 'string' }, title: { type: 'string' }, start: HM, end: HM, period: P, goal_id: { type: 'string' } }, required: ['task_id'] } },
+    { name: 'remove_routine', description: 'Stop a daily routine task.', input_schema: { type: 'object', properties: { routine_id: { type: 'string' } }, required: ['routine_id'] } },
     { name: 'complete_task', description: 'Mark a task done (or not done).', input_schema: { type: 'object', properties: { task_id: { type: 'string' }, done: { type: 'boolean' } }, required: ['task_id'] } },
     { name: 'remove_task', description: 'Delete a task from today.', input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] } },
     { name: 'start_focus', description: 'Start the focus timer, optionally on a task.', input_schema: { type: 'object', properties: { task_id: { type: 'string' }, minutes: { type: 'integer', minimum: 1, maximum: 240 }, label: { type: 'string' } } } },
@@ -109,20 +115,57 @@ Ground every answer in the app data below. When they ask you to do something in 
     { name: 'add_goal', description: 'Add a journey goal.', input_schema: { type: 'object', properties: { title: { type: 'string' }, metric: { type: 'string', enum: ['manual', 'money'] }, target: { type: 'number' }, unit: { type: 'string' } }, required: ['title'] } },
     { name: 'update_goal_progress', description: 'Set the current value of a manual journey goal.', input_schema: { type: 'object', properties: { goal_id: { type: 'string' }, current: { type: 'number' } }, required: ['goal_id', 'current'] } },
     { name: 'add_phase_goal', description: 'Add a goal to a phase (1-6), optionally with tasks.', input_schema: { type: 'object', properties: { phase: { type: 'integer', minimum: 1, maximum: 6 }, title: { type: 'string' }, goal_id: { type: 'string' }, tasks: { type: 'array', items: { type: 'string' } } }, required: ['phase', 'title'] } },
+    { name: 'delete_transaction', description: 'Delete a money entry.', input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'set_exchange_rate', description: 'Set the local currency code and/or how many local units equal 1 USD.', input_schema: { type: 'object', properties: { rate: { type: 'number' }, currency: { type: 'string' } } } },
+    { name: 'add_wallet', description: 'Create a wallet (e.g. Charity 10%). Turns wallet splitting on.', input_schema: { type: 'object', properties: { name: { type: 'string' }, percent: { type: 'number' } }, required: ['name'] } },
+    { name: 'edit_wallet', description: "Rename a wallet, change its share, or delete it.", input_schema: { type: 'object', properties: { wallet_id: { type: 'string' }, name: { type: 'string' }, percent: { type: 'number' }, delete: { type: 'boolean' } }, required: ['wallet_id'] } },
+    { name: 'set_wallet_split', description: 'Turn splitting income across wallets on or off.', input_schema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'] } },
+    { name: 'set_prayer_time', description: "Set today's time for a prayer; the difference from the calculated time applies every day.", input_schema: { type: 'object', properties: { prayer: { type: 'string', enum: ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'] }, time: HM }, required: ['prayer', 'time'] } },
+    { name: 'update_settings', description: 'Change settings.', input_schema: { type: 'object', properties: { name: { type: 'string' }, language: { type: 'string', enum: ['auto', 'ar', 'en'] }, min_done_tasks: { type: 'integer' }, min_focus_minutes: { type: 'integer' }, daily_focus_hours: { type: 'number' }, lily_voice: { type: 'boolean' } } } },
+    { name: 'open_tab', description: 'Show a screen of the app.', input_schema: { type: 'object', properties: { tab: { type: 'string', enum: ['today', 'journey', 'money', 'progress', 'lily'] } }, required: ['tab'] } },
     { name: 'set_period_title', description: 'Name what a day period is for, e.g. "Deep work".', input_schema: { type: 'object', properties: { period: P, title: { type: 'string' } }, required: ['period', 'title'] } }
   ];
   function run(name, a) {
     const k = a.date || todayK();
     switch (name) {
       case 'add_task': {
-        const p = Number.isInteger(a.period) ? a.period : curPeriod().i;
-        day(k).tasks.push({ id: uid(), t: a.title, p, gid: a.goal_id || '', done: false });
-        if (a.routine) S.routine.push({ id: uid(), t: a.title, p, gid: a.goal_id || '' });
-        save(); return [L('أضفت: ', 'Added: ') + a.title, 'ok'];
+        const s0 = toM(a.start), e0 = s0 != null ? toM(a.end) : null;
+        const p = s0 != null ? periodOf(s0) : Number.isInteger(a.period) ? a.period : curPeriod().i;
+        const x = { t: a.title, p, s: s0, e: e0 != null && e0 > s0 ? e0 : null, gid: a.goal_id || '' };
+        day(k).tasks.push({ id: uid(), ...x, done: false });
+        if (a.routine) S.routine.push({ id: uid(), ...x });
+        save(); return [L('أضفت: ', 'Added: ') + a.title + (x.s != null ? ' · ' + tRange(x) : ''), 'ok'];
       }
+      case 'edit_task': {
+        const t = findTask(a.task_id); if (!t) return ['', 'task not found'];
+        if (a.title) t.t = a.title; if (a.goal_id !== undefined) t.gid = a.goal_id;
+        if (a.start !== undefined) { t.s = toM(a.start); if (t.s != null) t.p = periodOf(t.s); else t.e = null }
+        if (a.end !== undefined) t.e = toM(a.end);
+        if (Number.isInteger(a.period) && t.s == null) t.p = a.period;
+        save(); return [L('عدّلت: ', 'Updated: ') + t.t + (t.s != null ? ' · ' + tRange(t) : ''), 'ok'];
+      }
+      case 'remove_routine': { const r = S.routine.find(x => x.id === a.routine_id); if (!r) return ['', 'routine not found']; S.routine = S.routine.filter(x => x !== r); save(); return [L('أوقفت الروتين: ', 'Routine stopped: ') + r.t, 'ok'] }
+      case 'delete_transaction': { const t = S.money.tx.find(x => x.id === a.id); if (!t) return ['', 'entry not found']; S.money.tx = S.money.tx.filter(x => x !== t); save(); return [L('حذفت عملية ', 'Deleted entry ') + usd(t.usd, 2), 'ok, balance ' + moneyTotal().toFixed(2)] }
+      case 'set_exchange_rate': { if (a.currency) S.money.cur = String(a.currency).toUpperCase().slice(0, 5); if (a.rate > 0) S.money.rate = a.rate; save(); return [L('سعر الصرف: ', 'Rate: ') + S.money.rate + ' ' + S.money.cur, 'ok'] }
+      case 'add_wallet': { const w = { id: uid(), n: a.name, pct: a.percent || 0 }; if (!S.money.split) { S.money.split = true; if (!S.money.wallets[0].n) S.money.wallets[0].n = L('الأساسية', 'Main') } S.money.wallets.push(w); save(); return [L('محفظة جديدة: ', 'New wallet: ') + a.name + (w.pct ? ' ' + w.pct + '%' : ''), 'ok, id ' + w.id + '. Shares now: ' + S.money.wallets.map(x => wName(x) + ' ' + x.pct + '%').join(', ')] }
+      case 'edit_wallet': {
+        const i = S.money.wallets.findIndex(x => x.id === a.wallet_id); if (i < 0) return ['', 'wallet not found'];
+        const w = S.money.wallets[i];
+        if (a.delete) { if (i === 0) return ['', 'the first wallet cannot be deleted']; S.money.wallets.splice(i, 1); save(); return [L('حذفت المحفظة: ', 'Deleted wallet: ') + wName(w), 'ok'] }
+        if (a.name) w.n = a.name; if (a.percent != null) w.pct = a.percent; save(); return [wName(w) + ' ' + w.pct + '%', 'ok'];
+      }
+      case 'set_wallet_split': { S.money.split = !!a.on; save(); return [a.on ? L('تقسيم الدخل على المحافظ مفعّل', 'Wallet split on') : L('محفظة واحدة', 'Single wallet'), 'ok'] }
+      case 'set_prayer_time': { const v = toM(a.time); if (v == null) return ['', 'bad time']; S.padj[a.prayer] = v - rawPrayers()[a.prayer]; save(); return [(PRAY().find(x => x[0] === a.prayer) || ['', a.prayer])[1] + ' ' + hm(v), 'ok'] }
+      case 'update_settings': {
+        if (a.name != null) S.name = a.name; if (a.language) S.lang = a.language;
+        if (a.min_done_tasks > 0) S.minDone = a.min_done_tasks; if (a.min_focus_minutes > 0) S.minFocus = a.min_focus_minutes; if (a.daily_focus_hours > 0) S.fh = a.daily_focus_hours;
+        if (a.lily_voice != null) S.lily.voice = !!a.lily_voice;
+        save(); return [L('حدّثت الإعدادات', 'Settings updated'), 'ok'];
+      }
+      case 'open_tab': { pendingTab = a.tab; return ['', 'ok'] }
       case 'complete_task': { const t = findTask(a.task_id); if (!t) return ['', 'task not found']; t.done = a.done !== false; save(); return [(t.done ? L('تمت: ', 'Done: ') : L('أعدتها: ', 'Reopened: ')) + t.t, 'ok, day complete: ' + complete(todayK())] }
       case 'remove_task': { const d = day(); const t = d.tasks.find(x => x.id === a.task_id); if (!t) return ['', 'task not found']; d.tasks = d.tasks.filter(x => x !== t); save(); return [L('حذفت: ', 'Removed: ') + t.t, 'ok'] }
-      case 'start_focus': { const t = a.task_id ? findTask(a.task_id) : null; startFocusQuiet(a.task_id || '', a.minutes || 25, a.label || ''); return [L('بدأ التركيز ', 'Focus started ') + (a.minutes || 25) + L(' د', ' min') + (t ? ' · ' + t.t : ''), 'ok'] }
+      case 'start_focus': { const t = a.task_id ? findTask(a.task_id) : null, m = a.minutes || (t ? taskMins(t) : 25); startFocusQuiet(a.task_id || '', m, a.label || ''); return [L('بدأ التركيز ', 'Focus started ') + m + L(' د', ' min') + (t ? ' · ' + t.t : ''), 'ok'] }
       case 'stop_focus': { if (!S.timer) return ['', 'no timer running']; stopFocus(false); return [L('أوقفت المؤقت', 'Timer stopped'), 'ok, focus today ' + focusOn(todayK()) + ' min'] }
       case 'add_expense': case 'add_income': {
         const cats = CATS().map(c => c[0]);
@@ -154,11 +197,11 @@ Ground every answer in the app data below. When they ask you to do something in 
     return out;
   }
   async function ask(body) {
-    const model = S.lily.model || 'claude-opus-5-5', fb = model !== 'claude-haiku-5-5';
+    const model = S.lily.model || 'claude-haiku-5-5', fb = model !== 'claude-haiku-5-5';
     const r = await fetch(API, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': lilyKey(), 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true', ...(fb ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}) },
-      body: JSON.stringify({ model, max_tokens: 2048, output_config: { effort: 'low' }, ...(fb ? { fallbacks: 'default' } : {}), ...body })
+      body: JSON.stringify({ model, max_tokens: 1024, output_config: { effort: 'low' }, ...(fb ? { fallbacks: 'default' } : { thinking: { type: 'disabled' } }), ...body })
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 401 ? L('مفتاح Claude غير صحيح', 'The Claude key is not valid') : r.status === 429 ? L('وصلت للحد المسموح، جرّب بعد قليل', 'Rate limit reached, try again shortly') : (j.error && j.error.message) || ('HTTP ' + r.status));
@@ -167,12 +210,12 @@ Ground every answer in the app data below. When they ask you to do something in 
   async function send(text) {
     text = (text || '').trim(); if (!text) return;
     if (!lilyKey()) { push('a', L('أحتاج مفتاح Claude API الخاص بك أولًا. أضفه من تقدّمي ثم الإعدادات.', 'I need your Claude API key first. Add it in Progress, then Settings.')); call = false; return setSt('idle') }
-    if (!hist.length) hist = seed();
+    if (!hist.length || hist.length > 24) hist = seed();
     push('u', text); hist.push({ role: 'user', content: text }); setSt('thinking');
     let reply = '';
     try {
       for (let i = 0; i < 6; i++) {
-        const res = await ask({ system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: 'App data right now:\n' + snapshot() }], tools: TOOLS, messages: hist });
+        const res = await ask({ system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'App data right now:\n' + snapshot() }], tools: TOOLS, messages: hist });
         hist.push({ role: 'assistant', content: res.content });
         if (res.stop_reason === 'refusal') { reply = L('لا أستطيع المساعدة في هذا.', "I can't help with that."); break }
         const said = res.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
@@ -188,6 +231,7 @@ Ground every answer in the app data below. When they ask you to do something in 
       }
     } catch (e) { err = e.message; reply = '' }
     if (reply) push('a', reply);
+    if (pendingTab) { const t = pendingTab; pendingTab = null; if (t !== 'lily') { call = false; go(t); if (reply) speak(reply).then(() => { st = 'idle' }); return } }
     if (st !== 'thinking') return;   // interrupted while thinking
     await speak(reply);
     if (st === 'speaking' || st === 'thinking') { if (call && !err) listen(); else setSt('idle') }

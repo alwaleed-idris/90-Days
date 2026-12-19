@@ -24,8 +24,9 @@
       for (let i = 0; i < DAYS; i++) {
         const d = new Date(); d.setDate(d.getDate() + i); const k = iso(d);
         const at = m => { const x = new Date(d); x.setHours(0, m, 0, 0); return x.getTime() };
+        (S.days[k]?.tasks || (k > todayK() ? S.routine : [])).forEach(t => { if (!t.done && t.s != null) out.push([at(t.s), t.t, L('تبدأ الآن', 'Starts now') + ' · ' + tRange(t)]) });
         windows(k).forEach(w => {
-          const n = (S.days[k]?.tasks || []).filter(t => !t.done && t.p === w.i).length;
+          const n = (S.days[k]?.tasks || []).filter(t => !t.done && t.p === w.i && t.s == null).length;
           out.push([at(w.s), w.t ? w.n + ' · ' + w.t : w.n, n ? L(`${n} مهام في هذه الفترة`, `${n} tasks in this period`) : L('بدأت فترة جديدة من يومك', 'A new period of your day has started')]);
         });
       }

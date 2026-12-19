@@ -12,6 +12,8 @@ const addD = (k, n) => { const d = parseD(k); d.setDate(d.getDate() + n); return
 const diffD = (a, b) => Math.round((parseD(b) - parseD(a)) / 864e5);
 const todayK = () => iso(new Date());
 const hm = m => m == null ? '--:--' : pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60);
+const toM = v => { const m = /^(\d{1,2}):(\d{2})/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null };
+const typingNow = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) };
 const nowM = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() };
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(',', '.')); return isFinite(n) ? n : 0 };
 
@@ -37,10 +39,10 @@ function fresh() {
     v: 1, _t: 0, lang: 'auto', name: '', ob: false, start: todayK(),
     goals: [], phases: [[], [], [], [], [], []],
     loc: { city: 'القاهرة', lat: 30.0444, lng: 31.2357, method: 'egypt' },
-    periods: ['', '', '', '', '', ''], routine: [], days: {},
+    periods: ['', '', '', '', '', ''], padj: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, routine: [], days: {},
     minDone: 3, minFocus: 25, fh: 4, focus: [], timer: null,
     money: { cur: 'EGP', rate: 50, split: false, wallets: [{ id: 'main', n: '', pct: 100 }], tx: [] },
-    archive: [], lily: { model: 'claude-opus-5-5', voice: true }, chat: [], nt: { period: true, prayer: true }
+    archive: [], lily: { model: 'claude-haiku-5-5', voice: true, v: 2 }, chat: [], nt: { period: true, prayer: true }
   };
 }
 function load(o) {
@@ -49,6 +51,8 @@ function load(o) {
   S2.money = Object.assign(fresh().money, o.money || {});
   S2.lily = Object.assign(fresh().lily, o.lily || {});
   S2.loc = Object.assign(fresh().loc, o.loc || {});
+  S2.padj = Object.assign(fresh().padj, o.padj || {});
+  if (S2.lily.v !== 2) { S2.lily.model = 'claude-haiku-5-5'; S2.lily.v = 2 }
   S2.nt = Object.assign(fresh().nt, o.nt || {});
   while (S2.phases.length < 6) S2.phases.push([]);
   return S2;
@@ -67,9 +71,17 @@ const fmtDate = (k, o = { day: 'numeric', month: 'long', year: 'numeric' }) => p
 /* ---------- day structure (prayer periods) ---------- */
 const ptCache = {};
 function prayers(k = todayK()) {
-  const key = k + S.loc.lat + S.loc.lng + S.loc.method;
-  return ptCache[key] || (ptCache[key] = PT.times(parseD(k), S.loc.lat, S.loc.lng, S.loc.method));
+  const key = k + S.loc.lat + S.loc.lng + S.loc.method + JSON.stringify(S.padj);
+  if (ptCache[key]) return ptCache[key];
+  const t = Object.assign({}, PT.times(parseD(k), S.loc.lat, S.loc.lng, S.loc.method));
+  Object.keys(S.padj).forEach(n => { if (t[n] != null) t[n] += S.padj[n] || 0 });
+  return ptCache[key] = t;
 }
+const rawPrayers = (k = todayK()) => PT.times(parseD(k), S.loc.lat, S.loc.lng, S.loc.method);
+const PRAY = () => [['fajr', L('الفجر', 'Fajr')], ['sunrise', L('الشروق', 'Sunrise')], ['dhuhr', L('الظهر', 'Dhuhr')], ['asr', L('العصر', 'Asr')], ['maghrib', L('المغرب', 'Maghrib')], ['isha', L('العشاء', 'Isha')]];
+const periodOf = m => { const w = windows(); if (m < w[0].s) return 5; const x = w.find(y => m >= y.s && m < y.e); return x ? x.i : 5 };
+const tRange = t => t.s != null ? hm(t.s) + (t.e != null ? '–' + hm(t.e) : '') : '';
+const taskMins = t => t.s != null && t.e != null && t.e > t.s ? Math.min(240, Math.max(5, t.e - t.s)) : 25;
 function windows(k = todayK()) {
   const t = prayers(k), b = [t.fajr, t.sunrise, t.dhuhr, t.asr, t.maghrib, t.isha, 24 * 60];
   return PERIODS().map((n, i) => ({ i, n, t: S.periods[i] || '', s: b[i], e: b[i + 1] }));
@@ -80,7 +92,7 @@ function curPeriod() { const m = nowM(), w = windows(); if (m < w[0].s) return w
 function day(k = todayK()) {
   if (!S.days[k]) {
     S.days[k] = { tasks: [] };
-    if (k >= todayK()) S.routine.forEach(r => S.days[k].tasks.push({ id: uid(), t: r.t, p: r.p, gid: r.gid || '', done: false, r: r.id }));
+    if (k >= todayK()) S.routine.forEach(r => S.days[k].tasks.push({ id: uid(), t: r.t, p: r.p, s: r.s ?? null, e: r.e ?? null, gid: r.gid || '', done: false, r: r.id }));
   }
   return S.days[k];
 }
@@ -165,6 +177,7 @@ const IC = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', send: '<path d="M4 12h14M13 6l6 6-6 6"/>',
   play: '<path d="M7 5l12 7-12 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', box: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+  back: '<path d="M15 6l-6 6 6 6"/>',
   wave: '<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>'
 };
@@ -201,23 +214,24 @@ function vWelcome() {
 <button class="btn full" onclick="ob.step=1;render()">${L('ابدأ رحلتك', 'Start your journey')}</button>
 <button class="btn ln" onclick="openSheet('sync')">${L('لدي بيانات على جهاز آخر', 'I have data on another device')}</button></div>`;
   if (st === 1) return `<div class="stack" style="padding-top:30px">
-<span class="mute sm">${L('الخطوة 1 من 3', 'Step 1 of 3')}</span><h1>${L('من أنت، ومتى تبدأ؟', 'Who are you, and when do you start?')}</h1>
-<label class="f">${L('اسمك', 'Your name')}<input class="in" id="obName" value="${esc(S.name)}" autocomplete="given-name"></label>
-<label class="f">${L('بداية الرحلة', 'Journey start')}<input class="in" id="obStart" type="date" value="${S.start}"></label>
+${obBack(0)}<span class="mute sm">${L('الخطوة 1 من 3', 'Step 1 of 3')}</span><h1>${L('من أنت، ومتى تبدأ؟', 'Who are you, and when do you start?')}</h1>
+<label class="f">${L('اسمك', 'Your name')}<input class="in" id="obName" value="${esc(S.name)}" autocomplete="given-name" oninput="S.name=this.value"></label>
+<label class="f">${L('بداية الرحلة', 'Journey start')}<input class="in" id="obStart" type="date" value="${S.start}" onchange="S.start=this.value||S.start"></label>
 <p class="sm mute" style="margin:0">${L('الرحلة 180 يومًا في 6 مراحل، لكل شهر مرحلة.', 'The journey is 180 days in 6 phases, one per month.')}</p>
 <button class="btn full" onclick="S.name=$('obName').value.trim();S.start=$('obStart').value||todayK();ob.step=2;render()">${L('التالي', 'Next')}</button></div>`;
   if (st === 2) return `<div class="stack" style="padding-top:30px">
-<span class="mute sm">${L('الخطوة 2 من 3', 'Step 2 of 3')}</span><h1>${L('ما الذي سيتغير بعد 6 أشهر؟', 'What will change in 6 months?')}</h1>
+${obBack(1)}<span class="mute sm">${L('الخطوة 2 من 3', 'Step 2 of 3')}</span><h1>${L('ما الذي سيتغير بعد 6 أشهر؟', 'What will change in 6 months?')}</h1>
 <p class="sm mute" style="margin:0">${L('اكتب من هدف إلى 3 أهداف كبيرة. يمكنك تعديلها لاحقًا.', 'Write 1 to 3 big goals. You can edit them later.')}</p>
-${[0, 1, 2].map(i => `<input class="in" id="obG${i}" value="${esc(ob.goals[i])}" placeholder="${[L('مثال: ادخار 3,000$', 'e.g. Save $3,000'), L('مثال: إطلاق مشروعي', 'e.g. Launch my project'), L('مثال: 3 تمارين أسبوعيًا', 'e.g. Train 3 times a week')][i]}">`).join('')}
+${[0, 1, 2].map(i => `<input class="in" id="obG${i}" value="${esc(ob.goals[i])}" oninput="ob.goals[${i}]=this.value" placeholder="${[L('مثال: ادخار 3,000$', 'e.g. Save $3,000'), L('مثال: إطلاق مشروعي', 'e.g. Launch my project'), L('مثال: 3 تمارين أسبوعيًا', 'e.g. Train 3 times a week')][i]}">`).join('')}
 <button class="btn full" onclick="obGoals()">${L('التالي', 'Next')}</button></div>`;
   return `<div class="stack" style="padding-top:30px">
-<span class="mute sm">${L('الخطوة 3 من 3', 'Step 3 of 3')}</span><h1>${L('يومك مقسّم بأوقات الصلاة', 'Your day follows prayer times')}</h1>
+${obBack(2)}<span class="mute sm">${L('الخطوة 3 من 3', 'Step 3 of 3')}</span><h1>${L('يومك مقسّم بأوقات الصلاة', 'Your day follows prayer times')}</h1>
 <p class="sm mute" style="margin:0">${L('اختر مدينتك لنحسب الأوقات على جهازك.', 'Pick your city so the times are calculated on your device.')}</p>
-<select class="in" id="obCity">${CITIES.map((c, i) => `<option value="${i}" ${S.loc.city === c[0] ? 'selected' : ''}>${L(c[0], c[1])}</option>`).join('')}</select>
+<select class="in" id="obCity" onchange="ob.city=+this.value">${CITIES.map((c, i) => `<option value="${i}" ${S.loc.city === c[0] ? 'selected' : ''}>${L(c[0], c[1])}</option>`).join('')}</select>
 <button class="btn gl full" onclick="useMyLoc()">${L('استخدم موقعي الحالي', 'Use my current location')}</button>
 <button class="btn full" onclick="obDone()">${L('ابدأ', 'Start')}</button></div>`;
 }
+const obBack = to => `<button class="btn ln" style="align-self:flex-start;padding:6px 0;display:inline-flex;align-items:center;gap:6px" onclick="ob.step=${to};render()"><span class="flip">${ic('back', 18)}</span> ${L('رجوع', 'Back')}</button>`;
 function obGoals() {
   ob.goals = [0, 1, 2].map(i => $('obG' + i).value.trim());
   const gs = ob.goals.filter(Boolean); if (!gs.length) return toast(L('اكتب هدفًا واحدًا على الأقل', 'Write at least one goal'));
@@ -236,11 +250,12 @@ function vToday() {
   const k = todayK(), d = day(k), st = streakInfo(), n = dayN(), pi = phaseI(), w = windows(k), cp = curPeriod();
   const greet = (() => { const h = new Date().getHours(); return h < 12 ? L('صباح الخير', 'Good morning') : h < 18 ? L('مساء الخير', 'Good afternoon') : L('مساء الخير', 'Good evening') })();
   const pfill = i => { const s = i * 30 + 1; if (n >= s + 30) return 'background:var(--acc)'; if (n < s) return ''; const p = Math.round((n - s + 1) / 30 * 100); return `background:linear-gradient(to ${LANG === 'ar' ? 'left' : 'right'},var(--acc) ${p}%,#DCD4FF ${p}%)` };
-  const nowTask = d.tasks.find(t => !t.done && t.p === cp.i) || d.tasks.find(t => !t.done);
+  const nm = nowM(), nowTask = d.tasks.find(t => !t.done && t.s != null && t.s <= nm && (t.e == null || nm < t.e)) || d.tasks.find(t => !t.done && t.s == null && t.p === cp.i) || d.tasks.find(t => !t.done && t.s != null && t.s > nm) || d.tasks.find(t => !t.done);
   const T = S.timer, running = T && T.k === k;
   const fm = focusOn(k), fr = Math.min(1, fm / (S.fh * 60));
   const left = Math.max(0, cp.e - nowM());
-  const tasks = [...d.tasks].sort((a, b) => (a.done - b.done) || (a.p - b.p));
+  const ord = t => t.s != null ? t.s : (w[t.p] || w[0]).s;
+  const tasks = [...d.tasks].sort((a, b) => (a.done - b.done) || (ord(a) - ord(b)));
   const need = Math.max(0, S.minDone - doneOn(k));
   return `<div class="stack">
 <div class="row sp"><div><div class="sm mute">${new Date().toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1 style="font-size:22px">${greet}${S.name ? '، ' + esc(S.name) : ''}</h1></div>
@@ -252,8 +267,8 @@ function vToday() {
 <div class="row sp"><span class="sm lt">${L('الآن', 'Now')} · ${cp.n}${cp.t ? ' · ' + esc(cp.t) : ''}</span><span class="sm mt" dir="ltr">${hm(cp.s)} – ${hm(cp.e)}</span></div>
 ${running ? `<div class="row" style="gap:14px"><div style="font-size:34px;font-weight:300;direction:ltr" id="miniT">${fmtT(timerLeft(T))}</div><div class="stack" style="gap:2px"><span class="b">${esc((findTask(T.tid) || {}).t || T.label || L('جلسة تركيز', 'Focus session'))}</span><span class="sm mt">${T.run ? L('جلسة تركيز جارية', 'Focus running') : L('متوقفة مؤقتًا', 'Paused')}</span></div></div>
 <button class="btn" onclick="openFocus()">${L('افتح المؤقت', 'Open timer')}</button>` :
-      nowTask ? `<div class="stack" style="gap:4px"><span style="font-size:17px;font-weight:600">${esc(nowTask.t)}</span><span class="sm mt">${nowTask.gid ? L('يخدم: ', 'Serves: ') + esc(goalName(nowTask.gid)) + ' · ' : ''}${L(`تبقّى من الفترة ${Math.floor(left / 60)} س ${left % 60} د`, `${Math.floor(left / 60)}h ${left % 60}m left in this period`)}</span></div>
-<button class="btn" onclick="startFocus('${nowTask.id}',25)">${L('ابدأ التركيز · 25 د', 'Start focus · 25 min')}</button>` :
+      nowTask ? `<div class="stack" style="gap:4px"><span style="font-size:17px;font-weight:600">${esc(nowTask.t)}</span><span class="sm mt">${nowTask.s != null ? `<span dir="ltr">${tRange(nowTask)}</span> · ` : ''}${nowTask.gid ? L('يخدم: ', 'Serves: ') + esc(goalName(nowTask.gid)) + ' · ' : ''}${L(`تبقّى من الفترة ${Math.floor(left / 60)} س ${left % 60} د`, `${Math.floor(left / 60)}h ${left % 60}m left in this period`)}</span></div>
+<button class="btn" onclick="startFocus('${nowTask.id}',${taskMins(nowTask)})">${L(`ابدأ التركيز · ${taskMins(nowTask)} د`, `Start focus · ${taskMins(nowTask)} min`)}</button>` :
         `<span class="mt sm">${L('لا مهام في هذه الفترة. أضف مهمة أو ابدأ جلسة تركيز حرة.', 'No tasks in this period. Add one or start a free focus session.')}</span>
 <div class="grid2"><button class="btn gl" style="color:var(--ink)" onclick="openSheet('task',{p:${cp.i}})">${L('+ مهمة', '+ Task')}</button><button class="btn" onclick="startFocus('',25,'')">${L('تركيز حر', 'Free focus')}</button></div>`}
 </div>
@@ -268,9 +283,9 @@ ${running ? `<div class="row" style="gap:14px"><div style="font-size:34px;font-w
 const fmtT = ms => { ms = Math.max(0, ms); const s = Math.round(ms / 1000); return pad(Math.floor(s / 60)) + ':' + pad(s % 60) };
 function taskRow(t, k) {
   return `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} aria-label="${esc(t.t)}" onchange="toggleTask('${k}','${t.id}')">
-<button class="t" style="border:0;background:none;text-align:inherit;padding:0" onclick="openSheet('task',{k:'${k}',id:'${t.id}'})">${esc(t.t)}<div class="xs mute">${PERIODS()[t.p] || ''}</div></button>
+<button class="t" style="border:0;background:none;text-align:inherit;padding:0" onclick="openSheet('task',{k:'${k}',id:'${t.id}'})">${esc(t.t)}<div class="xs mute">${t.s != null ? `<span dir="ltr">${tRange(t)}</span>` : PERIODS()[t.p] || ''}</div></button>
 ${t.gid ? `<span class="tag">${esc(goalName(t.gid))}</span>` : ''}
-${!t.done ? `<button class="ib" style="width:34px;height:34px" aria-label="${L('ابدأ التركيز', 'Start focus')}" onclick="startFocus('${t.id}',25)">${ic('play', 16)}</button>` : ''}</div>`;
+${!t.done ? `<button class="ib" style="width:34px;height:34px" aria-label="${L('ابدأ التركيز', 'Start focus')}" onclick="startFocus('${t.id}',${taskMins(t)})">${ic('play', 16)}</button>` : ''}</div>`;
 }
 function toggleTask(k, id) { const t = findTask(id, k); if (!t) return; const was = complete(k); t.done = !t.done; save(); render(); if (!was && complete(k)) toast(L('اكتمل يومك! ليلي فخورة بك', 'Day complete! Lily is proud of you')) }
 
@@ -389,6 +404,8 @@ const SHEETS = {
     const k = a.k || todayK(), t = a.id ? findTask(a.id, k) : null;
     return `${hd(t ? L('تعديل المهمة', 'Edit task') : L('مهمة جديدة', 'New task'))}
 <input class="in" id="tT" value="${esc(t ? t.t : '')}" placeholder="${L('ما المهمة؟', 'What is the task?')}">
+<div class="grid2"><label class="f">${L('يبدأ', 'Starts')}<input class="in" type="time" id="tS" value="${t && t.s != null ? hm(t.s) : ''}" onchange="if(this.value)$('tP').value=periodOf(toM(this.value))"></label><label class="f">${L('ينتهي', 'Ends')}<input class="in" type="time" id="tE" value="${t && t.e != null ? hm(t.e) : ''}"></label></div>
+<p class="xs mute" style="margin:-4px 0 0">${L('الوقت اختياري. بدونه تبقى المهمة في فترتها.', 'Time is optional. Without it the task stays in its period.')}</p>
 <div class="grid2"><label class="f">${L('الفترة', 'Period')}<select class="in" id="tP">${periodOpts(t ? t.p : a.p ?? curPeriod().i)}</select></label><label class="f">${L('يخدم هدف', 'Serves goal')}<select class="in" id="tG">${goalOpts(t ? t.gid : '')}</select></label></div>
 ${t ? '' : `<label class="row sm"><input type="checkbox" id="tR"> ${L('كررها كل يوم (روتين)', 'Repeat every day (routine)')}</label>`}
 <button class="btn full" onclick="saveTask('${k}','${t ? t.id : ''}')">${L('حفظ', 'Save')}</button>
@@ -416,9 +433,13 @@ ${x ? `<button class="btn ln" style="color:var(--bad)" onclick="S.phases[${a.ph}
     const w = windows();
     return `${hd(L('هيكل يومك', 'Your day structure'))}<p class="sm mute" style="margin:0">${L('سمِّ كل فترة بين صلاتين بما تخصصه لها، وأضف مهامًا تتكرر يوميًا.', 'Name each period between prayers by what you give it, and add tasks that repeat daily.')}</p>
 ${w.map(x => `<label class="f"><span><span dir="ltr">${hm(x.s)}–${hm(x.e)}</span> · ${x.n}</span><input class="in" id="per${x.i}" value="${esc(S.periods[x.i])}" placeholder="${[L('قرآن وأذكار', 'Quran and remembrance'), L('عمل عميق', 'Deep work'), L('عمل وكسب', 'Work and earning'), L('رياضة وتعلّم', 'Exercise and learning'), L('عائلة', 'Family'), L('مراجعة اليوم ونوم', 'Review and sleep')][x.i]}"></label>`).join('')}
+<h2 style="margin-top:6px">${L('أوقات الصلاة', 'Prayer times')}</h2>
+<p class="sm mute" style="margin:0">${L('عدّل أي وقت ليطابق مسجدك. يُحفظ الفرق ويُطبّق على كل الأيام.', 'Adjust any time to match your mosque. The difference is kept and applied every day.')}</p>
+<div class="grid3">${PRAY().map(([n, lb]) => `<label class="f">${lb}${S.padj[n] ? ` <span class="acc">(${S.padj[n] > 0 ? '+' : ''}${S.padj[n]})</span>` : ''}<input class="in" type="time" id="pr_${n}" value="${hm(prayers()[n])}"></label>`).join('')}</div>
+<button class="btn ln" style="align-self:flex-start" onclick="S.padj={fajr:0,sunrise:0,dhuhr:0,asr:0,maghrib:0,isha:0};save();renderSheet()">${L('ارجع للأوقات المحسوبة', 'Back to calculated times')}</button>
 <h2 style="margin-top:6px">${L('الروتين اليومي', 'Daily routine')}</h2>
-<div class="list">${S.routine.map(r => `<div class="row" style="padding:8px 0"><span style="flex:1">${esc(r.t)} <span class="xs mute">· ${PERIODS()[r.p]}</span></span><button class="ib" style="width:34px;height:34px" aria-label="${L('حذف', 'Delete')}" onclick="S.routine=S.routine.filter(x=>x.id!=='${r.id}');save();renderSheet()">${ic('trash', 16)}</button></div>`).join('') || `<div class="empty">${L('لا روتين بعد', 'No routine yet')}</div>`}</div>
-<button class="btn full" onclick="S.periods=[0,1,2,3,4,5].map(i=>$('per'+i).value.trim());save();closeSheet();render()">${L('حفظ', 'Save')}</button>`;
+<div class="list">${S.routine.map(r => `<div class="row" style="padding:8px 0"><span style="flex:1">${esc(r.t)} <span class="xs mute">· ${r.s != null ? `<span dir="ltr">${tRange(r)}</span>` : PERIODS()[r.p]}</span></span><button class="ib" style="width:34px;height:34px" aria-label="${L('حذف', 'Delete')}" onclick="S.routine=S.routine.filter(x=>x.id!=='${r.id}');save();renderSheet()">${ic('trash', 16)}</button></div>`).join('') || `<div class="empty">${L('لا روتين بعد', 'No routine yet')}</div>`}</div>
+<button class="btn full" onclick="saveStructure()">${L('حفظ', 'Save')}</button>`;
   },
   tx(a) {
     kp = { v: kp.type === a.type ? kp.v : '', type: a.type }; const out = a.type === 'out';
@@ -461,7 +482,7 @@ ${S.money.split ? `<div class="list">${S.money.wallets.map((w, i) => `<div class
 <div class="grid3"><label class="f">${L('مهام اليوم المكتمل', 'Tasks for a full day')}<input class="in" inputmode="numeric" value="${S.minDone}" onchange="S.minDone=Math.max(1,num(this.value));save()"></label><label class="f">${L('أو دقائق تركيز', 'or focus minutes')}<input class="in" inputmode="numeric" value="${S.minFocus}" onchange="S.minFocus=Math.max(5,num(this.value));save()"></label><label class="f">${L('ساعات تركيز يومية', 'Daily focus hours')}<input class="in" inputmode="decimal" value="${S.fh}" onchange="S.fh=Math.max(.5,num(this.value));save()"></label></div>
 <h2 style="margin-top:6px">${L('ليلي', 'Lily')}</h2>
 <label class="f">${L('مفتاح Claude API الخاص بك (يبقى على هذا الجهاز فقط)', 'Your Claude API key (stays on this device only)')}<input class="in" type="password" dir="ltr" placeholder="${hasKey ? '••••••••' : 'sk-ant-…'}" onchange="try{localStorage.setItem(LK,this.value.trim())}catch(e){};toast(L('حُفظ المفتاح','Key saved'))"></label>
-<div class="grid2"><label class="f">${L('النموذج', 'Model')}<select class="in" onchange="S.lily.model=this.value;save()">${[['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']].map(m => `<option value="${m[0]}" ${S.lily.model === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label>
+<div class="grid2"><label class="f">${L('النموذج', 'Model')}<select class="in" onchange="S.lily.model=this.value;save()">${[['claude-haiku-5-5', 'Haiku 5.5 · ' + L('الأوفر', 'cheapest')], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-opus-5-5', 'Opus 5.5 · ' + L('الأذكى', 'smartest')]].map(m => `<option value="${m[0]}" ${S.lily.model === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label>
 <label class="f">${L('صوت ليلي', 'Lily speaks')}<select class="in" onchange="S.lily.voice=this.value==='1';save()"><option value="1">${L('نعم', 'Yes')}</option><option value="0" ${S.lily.voice ? '' : 'selected'}>${L('نص فقط', 'Text only')}</option></select></label></div>
 <h2 style="margin-top:6px">${L('حسابك وبياناتك', 'Account and data')}</h2>
 ${window.SYNC ? SYNC.rows() : ''}
@@ -477,9 +498,17 @@ ${window.SYNC ? SYNC.rows() : ''}
   }
 };
 function saveTask(k, id) {
-  const t = $('tT').value.trim(); if (!t) return; const p = +$('tP').value, gid = $('tG').value;
-  if (id) { const x = findTask(id, k); Object.assign(x, { t, p, gid }) }
-  else { day(k).tasks.push({ id: uid(), t, p, gid, done: false }); if ($('tR') && $('tR').checked) S.routine.push({ id: uid(), t, p, gid }) }
+  const t = $('tT').value.trim(); if (!t) return toast(L('اكتب المهمة', 'Write the task')); const gid = $('tG').value;
+  const st = toM($('tS').value), en = toM($('tE').value);
+  if (st != null && en != null && en <= st) return toast(L('وقت النهاية بعد البداية', 'End must be after start'));
+  const p = st != null ? periodOf(st) : +$('tP').value, tm = { s: st, e: st != null ? en : null };
+  if (id) { const x = findTask(id, k); Object.assign(x, { t, p, gid, ...tm }) }
+  else { day(k).tasks.push({ id: uid(), t, p, gid, done: false, ...tm }); if ($('tR') && $('tR').checked) S.routine.push({ id: uid(), t, p, gid, ...tm }) }
+  save(); closeSheet(); render();
+}
+function saveStructure() {
+  S.periods = [0, 1, 2, 3, 4, 5].map(i => $('per' + i).value.trim());
+  const raw = rawPrayers(); PRAY().forEach(([n]) => { const v = toM($('pr_' + n).value); if (v != null) S.padj[n] = v - raw[n] });
   save(); closeSheet(); render();
 }
 function delTask(k, id) { const d = day(k); d.tasks = d.tasks.filter(x => x.id !== id); save(); closeSheet(); render() }
@@ -544,6 +573,6 @@ function finishJourney() {
 document.addEventListener('DOMContentLoaded', () => {
   render(); if (S.timer) { /* resume */ }
   setInterval(loop, 1000);
-  let lastMin = nowM(); setInterval(() => { const m = nowM(); if (m !== lastMin && !sheet && !focusOpen && tab !== 'lily') { lastMin = m; const y = scrollY; render(); scrollTo(0, y) } }, 15000);
+  let lastMin = nowM(); setInterval(() => { const m = nowM(); if (m !== lastMin && S.ob && !sheet && !focusOpen && tab !== 'lily' && !typingNow()) { lastMin = m; const y = scrollY; render(); scrollTo(0, y) } }, 15000);
   if ('serviceWorker' in navigator && !window.NATIVE && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 });
