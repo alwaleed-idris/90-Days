@@ -4,7 +4,7 @@ android {
     namespace = "com.alwaleed.ninetydays"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.alwaleed.ninetydays"
+        applicationId "com.alwaleed.sixmonths"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((project.findProperty('versionCode') ?: '1') as Integer)
