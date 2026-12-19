@@ -1,4 +1,4 @@
-name: Android APK
+name: 6 Months APK
 
 on:
   push:
@@ -34,21 +34,21 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk 90-day-game-1.0.${{ github.run_number }}.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk six-months-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: 90-day-game-apk
-          path: 90-day-game-*.apk
+          name: six-months-apk
+          path: six-months-*.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-1.0.${{ github.run_number }}
-          name: 90 Day Game 1.0.${{ github.run_number }}
+          name: 6 أشهر · 6 Months 1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ github.ref_name != 'master' }}
-          files: 90-day-game-*.apk
+          files: six-months-*.apk
           body: |
-            حمّل ملف الـ APK من الأسفل وثبّته على هاتف أندرويد.
+            حمّل ملف six-months من الأسفل وثبّته على هاتف أندرويد.
             Built from `${{ github.ref_name }}` @ ${{ github.sha }}.
