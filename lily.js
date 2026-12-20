@@ -69,6 +69,12 @@
     if (window.speechSynthesis) speechSynthesis.cancel();
   }
 
+  // the model may pass an id or a title; match either
+  const norm = s => String(s || '').trim().toLowerCase();
+  const pick = (list, v) => { const n = norm(v); if (!n) return null; return list.find(x => x.id === v) || list.find(x => norm(x.t) === n) || list.find(x => norm(x.t).includes(n) || n.includes(norm(x.t))) || null };
+  const findWG = v => pick(S.wgoals.filter(x => x.w === weekI()), v) || pick(S.wgoals, v);
+  const findGoal = v => pick(S.goals, v) || (S.goals.length === 1 && !v ? S.goals[0] : null);
+
   /* ---------- what Lily knows ---------- */
   function snapshot() {
     const k = todayK(), d = day(k), w = windows(k), cp = curPeriod(), sti = streakInfo(), pi = phaseI();
@@ -98,13 +104,13 @@
   const SYSTEM = `You are Lily, the assistant inside "Aura", an app for a six-month journey to change one's life: 6 phases of 30 days (Foundation, Building, Momentum, Expansion, Mastery, Harvest), journey goals broken into weekly goals, a day divided by reserved prayer blocks with free periods between them, a focus timer, streaks, and a USD money tracker.
 You talk with the person mostly by voice. Reply in the language they use (Arabic or English; for Arabic, plain modern Arabic). Keep replies short and spoken: one to three sentences, no lists, no markdown, no emoji. Sound warm, direct and encouraging, like a close assistant who knows their plan.
 Ground every answer in the app data below. You can control the whole app with the tools: tasks (with start and end times or a period), routine, focus timer, day structure and prayer times, goals, money, wallets, settings and which tab is open. When they ask you to do something, do it with the tools right away, then confirm in a few words. Times are 24-hour "HH:MM"; turn "after Asr" or "3 pm" into a time or a period using the prayer times. If something is ambiguous (which task, how much), ask one short question.
-Rules for tasks (the person's own rule: every task must serve a goal, never a distraction): before adding a task you must know (1) when: a start and end time, or at least the free period, and (2) which weekly goal it serves (and so which journey goal). If either is missing, ask for it, one short question at a time; never add a task without them. If no weekly goal fits, ask whether it serves one of the journey goals and offer to create a weekly goal for it with add_weekly_goal. If it serves none, say kindly that it may be a distraction and ask if it is really needed. Never put a task inside a reserved prayer block; suggest the nearest free time instead. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
+Rules for tasks (the person's own rule: every task must serve a goal, never a distraction): before adding a task you must know (1) when: a start and end time, or at least the free period, and (2) which weekly goal it serves (and so which journey goal). If either is missing, ask for it, one short question at a time; never add a task without them. If one of this week's weekly goals clearly fits, propose it in the same question ("for the goal X, right?") so one yes is enough. If no weekly goal fits, ask which journey goal it serves and create the weekly goal in the same add_task call with new_weekly_goal and journey_goal. As soon as you have the time and the goal, call add_task in that same turn; never just say you added it. If a tool answers "not added", tell the person why and ask what is missing. If it serves none, say kindly that it may be a distraction and ask if it is really needed. Never put a task inside a reserved prayer block; suggest the nearest free time instead. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
 
   /* ---------- tools ---------- */
   const P = { type: 'integer', minimum: 0, maximum: 5, description: 'Day period index 0-5 (see the periods list)' };
   const HM = { type: 'string', description: '24-hour time HH:MM' };
   const TOOLS = [
-    { name: 'add_task', description: 'Add a task. Only after you know when (start/end time or period) and which weekly goal it serves. Times inside a reserved prayer block are refused.', input_schema: { type: 'object', properties: { title: { type: 'string' }, weekly_goal_id: { type: 'string', description: 'id of the weekly goal it serves' }, start: HM, end: HM, period: P, date: { type: 'string', description: 'YYYY-MM-DD, default today' }, routine: { type: 'boolean' } }, required: ['title', 'weekly_goal_id'] } },
+    { name: 'add_task', description: 'Add a task. Only after you know when (start/end time or period) and which weekly goal it serves. Times inside a reserved prayer block are refused.', input_schema: { type: 'object', properties: { title: { type: 'string' }, weekly_goal_id: { type: 'string', description: 'id (or title) of an existing weekly goal it serves' }, new_weekly_goal: { type: 'string', description: 'title of a new weekly goal to create for it, when none fits' }, journey_goal: { type: 'string', description: 'journey goal id or title for new_weekly_goal' }, start: HM, end: HM, period: P, date: { type: 'string', description: 'YYYY-MM-DD, default today' }, routine: { type: 'boolean' } }, required: ['title'] } },
     { name: 'add_weekly_goal', description: 'Add a weekly goal that serves a journey goal (this week unless week is given), optionally with tasks to do during the week.', input_schema: { type: 'object', properties: { title: { type: 'string' }, goal_id: { type: 'string', description: 'journey goal id' }, week: { type: 'integer', minimum: 1, maximum: 26 }, tasks: { type: 'array', items: { type: 'string' } } }, required: ['title', 'goal_id'] } },
     { name: 'set_starting_balance', description: 'Set the starting balance in USD (money the person already has).', input_schema: { type: 'object', properties: { usd: { type: 'number' } }, required: ['usd'] } },
     { name: 'set_prayer_buffer', description: 'Set how many minutes are reserved before and after each prayer.', input_schema: { type: 'object', properties: { before: { type: 'integer', minimum: 0, maximum: 60 }, after: { type: 'integer', minimum: 0, maximum: 60 } } } },
@@ -133,7 +139,9 @@ Rules for tasks (the person's own rule: every task must serve a goal, never a di
     const k = a.date || todayK();
     switch (name) {
       case 'add_task': {
-        const wg = wgoal(a.weekly_goal_id); if (!wg) return ['', 'not added: ask which weekly goal this task serves (or create one with add_weekly_goal)'];
+        let wg = findWG(a.weekly_goal_id || a.weekly_goal);
+        if (!wg && (a.new_weekly_goal || (a.weekly_goal && !wg))) { const g = findGoal(a.journey_goal); if (g) { wg = { id: uid(), w: weekI(k), t: a.new_weekly_goal || a.weekly_goal, gid: g.id, tasks: [] }; S.wgoals.push(wg) } }
+        if (!wg) return ['', 'not added: no matching weekly goal. This week\'s weekly goals: ' + (S.wgoals.filter(x => x.w === weekI(k)).map(x => x.id + ' "' + x.t + '"').join(', ') || 'none') + '. Ask which one it serves, or pass new_weekly_goal plus journey_goal (journey goals: ' + (S.goals.map(g => g.id + ' "' + g.t + '"').join(', ') || 'none; add one with add_goal first') + ').'];
         const s0 = toM(a.start), e0 = s0 != null ? toM(a.end) : null;
         if (s0 == null && !Number.isInteger(a.period)) return ['', 'not added: ask when (start and end time, or which period)'];
         const rb = s0 != null && reservedAt(s0, e0 != null && e0 > s0 ? e0 : null, k); if (rb) return ['', `not added: ${hm(rb.s)}-${hm(rb.e)} is reserved for ${rb.n}; suggest a free time`];
@@ -185,7 +193,8 @@ Rules for tasks (the person's own rule: every task must serve a goal, never a di
       case 'add_goal': { const g = { id: uid(), t: a.title, metric: a.metric === 'money' ? 'money' : 'manual', target: a.target || 0, cur: 0, unit: a.unit || '' }; S.goals.push(g); save(); return [L('هدف جديد: ', 'New goal: ') + a.title, 'ok, id ' + g.id] }
       case 'update_goal_progress': { const g = S.goals.find(x => x.id === a.goal_id); if (!g) return ['', 'goal not found']; g.cur = a.current; save(); return [g.t + ': ' + a.current, 'ok'] }
       case 'add_weekly_goal': {
-        if (!S.goals.find(g => g.id === a.goal_id)) return ['', 'journey goal not found; ask which journey goal it serves'];
+        const jg = findGoal(a.goal_id); if (!jg) return ['', 'journey goal not found; journey goals: ' + (S.goals.map(g => g.id + ' "' + g.t + '"').join(', ') || 'none') + '. Ask which one it serves'];
+        a.goal_id = jg.id;
         const w = a.week ? Math.min(25, Math.max(0, a.week - 1)) : weekI(); const x = { id: uid(), w, t: a.title, gid: a.goal_id, tasks: (a.tasks || []).map(t => ({ id: uid(), t, done: false })) };
         S.wgoals.push(x); save(); return [L(`هدف الأسبوع ${w + 1}: `, `Week ${w + 1} goal: `) + a.title, 'ok, id ' + x.id];
       }
