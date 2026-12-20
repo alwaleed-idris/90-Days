@@ -4,7 +4,7 @@
    The Lily API key is stored apart from S, so it never leaves the device.
    API is the web version's address, used by the Android app (the web version calls itself). */
 (function () {
-  const API = 'https://90-d-sigma.vercel.app';
+  const API = 'https://aura-6months.vercel.app';
   const KK = 'sixm-synckey', ST = 'sixm-sync', GK = 'sixm-gauth';
   const WEB_ID = '816246219100-2jq51br26vmp7tf05t56u0dgfn6hcmn2.apps.googleusercontent.com';
   let key = '', gauth = null, last = 0, pushT = null, busy = false, err = '';
