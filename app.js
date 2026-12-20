@@ -312,7 +312,7 @@ const fmtT = ms => { ms = Math.max(0, ms); const s = Math.round(ms / 1000); retu
 function taskRow(t, k) {
   return `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} aria-label="${esc(t.t)}" onchange="toggleTask('${k}','${t.id}')">
 <button class="t" style="border:0;background:none;text-align:inherit;padding:0" onclick="openSheet('task',{k:'${k}',id:'${t.id}'})">${esc(t.t)}<div class="xs mute">${t.s != null ? `<span dir="ltr">${tRange(t)}</span>` : PERIODS()[t.p] || ''}</div></button>
-${t.wid || t.gid ? `<span class="tag">${esc(wgName(t.wid) || goalName(t.gid))}</span>` : ''}
+${t.wid || t.gid ? `<span class="tag">${esc(wgName(t.wid) || goalName(t.gid))}</span>` : `<span class="tag" style="background:rgba(217,61,74,.12);color:#C2394A">${L('بلا هدف', 'No goal')}</span>`}
 ${!t.done ? `<button class="ib" style="width:34px;height:34px" aria-label="${L('ابدأ التركيز', 'Start focus')}" onclick="startFocus('${t.id}',${taskMins(t)})">${ic('play', 16)}</button>` : ''}</div>`;
 }
 function toggleTask(k, id) { const t = findTask(id, k); if (!t) return; const was = complete(k); t.done = !t.done; if (t.ref && t.wid) { const x = (wgoal(t.wid) || { tasks: [] }).tasks.find(y => y.id === t.ref); if (x) x.done = t.done } save(); render(); if (!was && complete(k)) toast(L('اكتمل يومك! ليلي فخورة بك', 'Day complete! Lily is proud of you')) }
