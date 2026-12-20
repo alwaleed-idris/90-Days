@@ -1,12 +1,12 @@
 // Google sign-in for sync. The app sends a Google ID token; this checks it with Google and returns
-// a long-lived sync token "<sub>.<hmac>" signed with the Blob store's secret, so no extra secret is needed.
+// a long-lived sync token "<sub>.<hmac>" signed with SYNC_SECRET (a random value set in the Vercel project).
 // api/sync.mjs accepts that token (?g=) and keeps the person's data at g/<sha256(sub)>.json.
 import { createHmac } from 'node:crypto';
 
 const CLIENTS = ['816246219100-2jq51br26vmp7tf05t56u0dgfn6hcmn2.apps.googleusercontent.com', '816246219100-ctr2vk57rb2rtd73tj845mb4g8vnkchc.apps.googleusercontent.com'];
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store' };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-export const secret = () => process.env.BLOB_READ_WRITE_TOKEN || process.env.SYNC_SECRET || '';
+export const secret = () => process.env.SYNC_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '';
 export const sign = sub => createHmac('sha256', secret()).update('6m-google:' + sub).digest('hex');
 
 export function OPTIONS() { return new Response(null, { status: 204, headers: CORS }) }

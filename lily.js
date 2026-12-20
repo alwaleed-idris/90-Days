@@ -344,12 +344,13 @@ Rules for tasks (the person's own rule: every task must serve a goal, never a di
         if (LV.u.trim()) { push('u', LV.u.trim()); LV.u = ''; partial = ''; paintLive() }
         const out = (m.toolCall.functionCalls || []).map(fc => {
           let r; if (fc.name === 'get_app_data') r = ['', snapshot()];
-          else if (fc.name === 'open_tab') r = ['', 'not possible during the call; the person can end the call to open other screens'];
+          else if (fc.name === 'open_tab') { const t = (fc.args || {}).tab; if (['today', 'journey', 'money', 'progress', 'lily'].includes(t)) { setTimeout(() => go(t), 0); r = ['', 'ok'] } else r = ['', 'unknown tab'] }
           else try { r = run(fc.name, fc.args || {}) } catch (x) { r = ['', 'error: ' + x.message] }
           if (r[0]) push('act', r[0]);
           return { id: fc.id, name: fc.name, response: { result: r[1] } };
         });
         ws.send(JSON.stringify({ toolResponse: { functionResponses: out } }));
+        if (tab !== 'lily' && !sheet && !typingNow()) render();
       }
       if (m.goAway) { /* the server will close soon; the person can call again */ }
     };
@@ -368,7 +369,15 @@ Rules for tasks (the person's own rule: every task must serve a goal, never a di
   }
 
   /* ---------- view ---------- */
-  function setSt(s) { st = s; if (tab !== 'lily') return; paintTop() }
+  function setSt(s) { st = s; paintNav(); if (tab !== 'lily') return; paintTop() }
+  // Lily works from every tab: the nav button and a small bar above it show the call
+  function paintNav() { const b = $('navLily'); if (b) b.classList.toggle('live', live()); paintPill() }
+  function paintPill() {
+    const e = $('lyPill'); if (!e) return;
+    if (!live() || tab === 'lily') { e.innerHTML = ''; return }
+    const lb = { connecting: L('أتصل بليلي…', 'Calling Lily…'), listening: L('ليلي تسمعك', 'Lily is listening'), speaking: L('ليلي تتحدث', 'Lily is speaking') }[st] || L('مكالمة مع ليلي', 'On a call with Lily');
+    e.innerHTML = `<div class="lypill" role="status"><span class="dot"></span><span class="t"><span class="b">${lb}</span><span class="xs" id="lyPillTx">${esc(partial)}</span></span><button aria-label="${L('إنهاء المكالمة', 'End call')}" onclick="LILY.call()">${ic('hang', 18)}</button></div>`;
+  }
   const eyesFor = () => st === 'listening' ? (live() ? 'open' : 'excited') : st === 'thinking' || st === 'connecting' ? 'open' : st === 'speaking' ? 'happy' : null;
   function top() {
     const ps = petState(eyesFor());
@@ -406,7 +415,7 @@ ${typing ? `<form class="say" onsubmit="event.preventDefault();LILY.type()"><inp
 <button class="ib" aria-label="${typing ? L('إخفاء لوحة المفاتيح', 'Hide keyboard') : L('اكتب', 'Type')}" ${live() ? 'disabled style="opacity:.35"' : ''} onclick="LILY.kbd()">${ic('kbd', 20)}</button>`;
   }
   function paintTop() { const t = $('lyTop'); if (t) t.innerHTML = top(); const c = $('lyCtl'); if (c) c.innerHTML = ctl() }
-  function paintLive() { const e = $('lyLive'); if (e) e.textContent = partial }
+  function paintLive() { const e = $('lyLive'); if (e) e.textContent = partial; const p = $('lyPillTx'); if (p) p.textContent = partial }
   function paintMsgs() { const e = $('lyMsgs'); if (!e) return; e.innerHTML = msgs(); e.scrollTop = e.scrollHeight }
 
   window.LILY = {
@@ -419,6 +428,14 @@ ${typing ? `<form class="say" onsubmit="event.preventDefault();LILY.type()"><inp
     kbd() { typing = !typing; render() },
     type() { const i = $('lyIn'); const v = i.value; i.value = ''; stopSpeak(); send(v) },
     clear() { if (!confirm(L('مسح المحادثة مع ليلي؟', 'Clear the chat with Lily?'))) return; S.chat = []; hist = []; save(); render() },
-    leave() { call = false; if (live()) liveEnd(); stopListen(); stopSpeak(); st = 'idle' }
+    // leaving the Lily page keeps a live call going; only a voice message or reply stops
+    leave() { if (live()) return; call = false; stopListen(); stopSpeak(); st = 'idle' },
+    isLive: () => live(), paintPill,
+    navTap() {
+      if (tab === 'lily') return live() ? null : liveStart();
+      if (live()) return go('lily');
+      if (!geminiKey()) { err = L('أضف مفتاح Gemini من تقدّمي ثم الإعدادات لتبدأ المكالمة.', 'Add your Gemini key in Progress, then Settings, to start the call.'); return go('lily') }
+      liveStart();
+    }
   };
 })();

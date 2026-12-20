@@ -4,7 +4,7 @@
 // project (it provides BLOB_READ_WRITE_TOKEN).
 import { get, put } from '@vercel/blob';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { sign } from './auth.mjs';
+import { sign, secret } from './auth.mjs';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,PUT,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store' };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -13,7 +13,7 @@ const keyOf = req => {
   const q = new URL(req.url).searchParams, k = q.get('k') || '', g = q.get('g') || '';
   if (/^[a-f0-9]{64}$/.test(k)) return 's/' + k;
   const m = /^(\d{1,40})\.([a-f0-9]{64})$/.exec(g);
-  if (m && process.env.BLOB_READ_WRITE_TOKEN && timingSafeEqual(Buffer.from(m[2]), Buffer.from(sign(m[1])))) return 'g/' + createHash('sha256').update(m[1]).digest('hex');
+  if (m && secret() && timingSafeEqual(Buffer.from(m[2]), Buffer.from(sign(m[1])))) return 'g/' + createHash('sha256').update(m[1]).digest('hex');
   return null;
 };
 const ready = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
