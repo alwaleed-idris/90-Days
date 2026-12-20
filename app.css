@@ -76,8 +76,12 @@ input.in:focus,select.in:focus,textarea.in:focus{border-color:var(--acc2)}
 .focus .tm{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:52px;font-weight:300;direction:ltr}
 /* lily */
 body.lilyp{background:#0B0A14;color:#fff}body.lilyp nav.tabs button{color:#8A86A0}body.lilyp .blob{display:none}
-.lilyv{display:flex;flex-direction:column;align-items:center;gap:12px;min-height:calc(100vh - 160px)}
-.lilyv .msgs{width:100%;display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.lilyv{display:flex;flex-direction:column;align-items:center;gap:10px;height:calc(100dvh - 138px - var(--st) - var(--sb));overflow:hidden}
+#lyTop{flex:none}
+.lilyv .msgs{width:100%;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px;-webkit-mask-image:linear-gradient(transparent,#000 22px);mask-image:linear-gradient(transparent,#000 22px)}
+.lilyv .msgs>:first-child{margin-top:auto}
+.lilyv .ctl,.lilyv .say{flex:none}
+body.lilyp{overflow:hidden}
 .msg{max-width:84%;padding:11px 14px;border-radius:18px;font-size:14px;line-height:1.6;white-space:pre-wrap}
 .msg.u{align-self:flex-start;background:#2A2540;border-end-start-radius:6px}
 .msg.a{align-self:flex-end;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08);border-end-end-radius:6px}
@@ -104,3 +108,6 @@ html:has(body.lilyp){background:#0B0A14}
 .lilyv .mic.call{width:78px;height:78px}.lilyv .mic.call.live{background:#D93D4A;box-shadow:0 0 0 10px rgba(217,61,74,.18)}
 .lilyv .ctl .ib.rec{background:#D93D4A;border-color:#D93D4A}
 [dir=ltr] .lilyv .ctl{flex-direction:row-reverse}
+.pblock{color:#8A7BD8}.pblock svg{vertical-align:-3px}
+.wks{display:flex;gap:8px;overflow-x:auto;padding:2px}.wks button{flex:none;border:1px solid var(--rim);background:var(--glass);border-radius:14px;padding:7px 12px;display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--mute)}
+.wks button b{font-weight:600;color:var(--ink)}.wks button.on{background:var(--acc);border-color:var(--acc);color:#E6E0FF}.wks button.on b{color:#fff}.wks button.cur:not(.on){border-color:var(--acc2)}

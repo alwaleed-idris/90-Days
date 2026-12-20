@@ -25,12 +25,13 @@
         const d = new Date(); d.setDate(d.getDate() + i); const k = iso(d);
         const at = m => { const x = new Date(d); x.setHours(0, m, 0, 0); return x.getTime() };
         (S.days[k]?.tasks || (k > todayK() ? S.routine : [])).forEach(t => { if (!t.done && t.s != null) out.push([at(t.s), t.t, L('تبدأ الآن', 'Starts now') + ' · ' + tRange(t)]) });
+        blocks(k).forEach(b => out.push([at(b.s), b.n === 'qiyam' ? b.lb : L(`اقترب وقت صلاة ${b.lb}`, `${b.lb} prayer is near`), b.n === 'qiyam' ? L('وقت قيام الليل', 'Time for the night prayer') : L(`الصلاة ${hm(b.at)} · وقت محجوز حتى ${hm(b.e)}`, `Prayer at ${hm(b.at)} · reserved until ${hm(b.e)}`)]));
         windows(k).forEach(w => {
           const n = (S.days[k]?.tasks || []).filter(t => !t.done && t.p === w.i && t.s == null).length;
           out.push([at(w.s), w.t ? w.n + ' · ' + w.t : w.n, n ? L(`${n} مهام في هذه الفترة`, `${n} tasks in this period`) : L('بدأت فترة جديدة من يومك', 'A new period of your day has started')]);
         });
       }
-      return out.filter(e => e[0] > now + 5e3).sort((a, b) => a[0] - b[0]).slice(0, 60);
+      return out.filter(e => e[0] > now + 5e3).sort((a, b) => a[0] - b[0]).slice(0, 64);
     }
     async function sched(force) {
       if (busy) return; const ev = events(), g = JSON.stringify(ev) + LANG; if (!force && g == sig) return;

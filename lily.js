@@ -78,33 +78,38 @@
       `Now: ${new Date().toString().slice(0, 21)} (local). Person's name: ${S.name || 'unknown'}. App language: ${LANG === 'ar' ? 'Arabic' : 'English'}.`,
       `Journey: day ${dayN()} of 180, started ${S.start}. Phase ${pi + 1} of 6: ${PHASES()[pi]}.`,
       `Streak: ${sti.s} days (best ${sti.best}), freeze days left this month ${sti.freezes}, missed days in a row ${sti.missed}. A day is complete with ${S.minDone} done tasks or ${S.minFocus} focus minutes. Today complete: ${complete(k)}.`,
-      `Prayer times today: ${PRAY().map(([n]) => n + ' ' + hm(prayers()[n]) + (S.padj[n] ? ' (adjusted ' + S.padj[n] + ' min)' : '')).join(', ')}.`,
-      `Day periods (between prayers), index: time, title. Current period index ${cp.i}.`,
+      `Prayer times today (actual time; reserved block around it, ${S.pbuf.b} min before and ${S.pbuf.a} min after; NO tasks may be placed inside a reserved block): ${blocks(k).map(b => `${b.n} ${b.n === 'qiyam' ? '' : hm(b.at) + ' '}[reserved ${hm(b.s)}-${hm(b.e)}]`).join(', ')}.`,
+      `Free day periods between the prayer blocks (index: time, the person's name for it). Current period index ${cp.i}${curBlock() ? ', but right now is the ' + curBlock().n + ' prayer block' : ''}.`,
       ...w.map(x => `  ${x.i}: ${hm(x.s)}-${hm(x.e)} ${x.n}${x.t ? ' = ' + x.t : ''}`),
-      `Today's tasks (id | period | done | goal):`,
-      ...(d.tasks.length ? d.tasks.map(t => `  ${t.id} | ${t.p}${t.s != null ? ' ' + tRange(t) : ''} | ${t.done ? 'done' : 'open'} | ${t.t}${t.gid ? ' | goal ' + t.gid : ''}`) : ['  none']),
+      `Today's tasks (id | period/time | done | title | weekly goal):`,
+      ...(d.tasks.length ? d.tasks.map(t => `  ${t.id} | ${t.p}${t.s != null ? ' ' + tRange(t) : ''} | ${t.done ? 'done' : 'open'} | ${t.t}${t.wid ? ' | ' + wgName(t.wid) : t.gid ? ' | goal ' + goalName(t.gid) : ''}`) : ['  none']),
       `Daily routine (id | period/time | title): ${S.routine.map(r => `${r.id} | ${r.s != null ? tRange(r) : 'period ' + r.p} | ${r.t}`).join('; ') || 'none'}.`,
       `Settings: complete day = ${S.minDone} tasks or ${S.minFocus} focus min; daily focus target ${S.fh} h; city ${S.loc.city}; language setting ${S.lang}. Open tab: ${tab}.`,
       `Focus today: ${focusOn(k)} min of a ${S.fh} h daily target. Timer: ${T ? (T.run ? 'running' : 'paused') + ', ' + Math.round(timerLeft(T) / 60e3) + ' min left' + (T.tid ? ', task ' + T.tid : '') : 'off'}.`,
       `Journey goals (id | progress):`,
       ...(S.goals.length ? S.goals.map(g => { const p = goalProg(g); return `  ${g.id} | ${Math.round(p.p * 100)}% (${p.txt}) | ${g.t}${g.metric === 'money' ? ' | measured by money balance' : ''}` }) : ['  none']),
-      `Phase goals this phase: ${S.phases[pi].map(x => `${x.t} (${x.tasks.filter(t => t.done).length}/${x.tasks.length} tasks)`).join('; ') || 'none'}.`,
-      `Money (all in USD; local currency ${S.money.cur}, last rate ${S.money.rate} ${S.money.cur} per USD): balance ${moneyTotal().toFixed(2)}, this month income ${inc.toFixed(2)}, spending ${out.toFixed(2)}.`,
+      `This is week ${weekI(k) + 1} of 26. Weekly goals this week (id | title | journey goal | tasks done): ${S.wgoals.filter(x => x.w === weekI(k)).map(x => `${x.id} | ${x.t} | ${goalName(x.gid)} | ${x.tasks.filter(t => t.done).length}/${x.tasks.length}`).join('; ') || 'none yet'}.`,
+      `Money (all in USD; local currency ${S.money.cur}, last rate ${S.money.rate} ${S.money.cur} per USD): starting balance ${num(S.money.open).toFixed(2)}, balance now ${moneyTotal().toFixed(2)}, this month income ${inc.toFixed(2)}, spending ${out.toFixed(2)}.`,
       `Wallet splitting: ${S.money.split ? 'on' : 'off'}. Wallets: ${S.money.split ? S.money.wallets.map(x => `${x.id} "${wName(x)}" ${x.pct}% balance ${walletBal(x.id).toFixed(2)}`).join('; ') : 'single wallet'}.`,
       `Last entries (id date amountUSD category note): ${S.money.tx.slice(0, 8).map(t => `${t.id} ${t.k} ${t.type === 'in' ? '+' : '-'}${t.usd} ${t.cat} ${t.note}`).join('; ') || 'none'}.`,
       `Expense categories: ${CATS().map(c => c[0]).join(', ')}.`
     ].join('\n');
   }
-  const SYSTEM = `You are Lily, the assistant inside "6 Months", an app for a six-month journey to change one's life: 6 phases of 30 days (Foundation, Building, Momentum, Expansion, Mastery, Harvest), goals, a day divided by prayer times, a focus timer, streaks, and a USD money tracker.
+  const SYSTEM = `You are Lily, the assistant inside "Aura", an app for a six-month journey to change one's life: 6 phases of 30 days (Foundation, Building, Momentum, Expansion, Mastery, Harvest), journey goals broken into weekly goals, a day divided by reserved prayer blocks with free periods between them, a focus timer, streaks, and a USD money tracker.
 You talk with the person mostly by voice. Reply in the language they use (Arabic or English; for Arabic, plain modern Arabic). Keep replies short and spoken: one to three sentences, no lists, no markdown, no emoji. Sound warm, direct and encouraging, like a close assistant who knows their plan.
-Ground every answer in the app data below. You can control the whole app with the tools: tasks (with start and end times or a period), routine, focus timer, day structure and prayer times, goals, money, wallets, settings and which tab is open. When they ask you to do something, do it with the tools right away, then confirm in a few words. Times are 24-hour "HH:MM"; turn "after Asr" or "3 pm" into a time or a period using the prayer times. If something is ambiguous (which task, how much), ask one short question. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
+Ground every answer in the app data below. You can control the whole app with the tools: tasks (with start and end times or a period), routine, focus timer, day structure and prayer times, goals, money, wallets, settings and which tab is open. When they ask you to do something, do it with the tools right away, then confirm in a few words. Times are 24-hour "HH:MM"; turn "after Asr" or "3 pm" into a time or a period using the prayer times. If something is ambiguous (which task, how much), ask one short question.
+Rules for tasks (the person's own rule: every task must serve a goal, never a distraction): before adding a task you must know (1) when: a start and end time, or at least the free period, and (2) which weekly goal it serves (and so which journey goal). If either is missing, ask for it, one short question at a time; never add a task without them. If no weekly goal fits, ask whether it serves one of the journey goals and offer to create a weekly goal for it with add_weekly_goal. If it serves none, say kindly that it may be a distraction and ask if it is really needed. Never put a task inside a reserved prayer block; suggest the nearest free time instead. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
 
   /* ---------- tools ---------- */
   const P = { type: 'integer', minimum: 0, maximum: 5, description: 'Day period index 0-5 (see the periods list)' };
   const HM = { type: 'string', description: '24-hour time HH:MM' };
   const TOOLS = [
-    { name: 'add_task', description: 'Add a task to today (or a future date), optionally with a start and end time. Optionally make it a daily routine.', input_schema: { type: 'object', properties: { title: { type: 'string' }, start: HM, end: HM, period: P, goal_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, default today' }, routine: { type: 'boolean' } }, required: ['title'] } },
-    { name: 'edit_task', description: "Change a task's title, time, period or goal.", input_schema: { type: 'object', properties: { task_id: { type: 'string' }, title: { type: 'string' }, start: HM, end: HM, period: P, goal_id: { type: 'string' } }, required: ['task_id'] } },
+    { name: 'add_task', description: 'Add a task. Only after you know when (start/end time or period) and which weekly goal it serves. Times inside a reserved prayer block are refused.', input_schema: { type: 'object', properties: { title: { type: 'string' }, weekly_goal_id: { type: 'string', description: 'id of the weekly goal it serves' }, start: HM, end: HM, period: P, date: { type: 'string', description: 'YYYY-MM-DD, default today' }, routine: { type: 'boolean' } }, required: ['title', 'weekly_goal_id'] } },
+    { name: 'add_weekly_goal', description: 'Add a weekly goal that serves a journey goal (this week unless week is given), optionally with tasks to do during the week.', input_schema: { type: 'object', properties: { title: { type: 'string' }, goal_id: { type: 'string', description: 'journey goal id' }, week: { type: 'integer', minimum: 1, maximum: 26 }, tasks: { type: 'array', items: { type: 'string' } } }, required: ['title', 'goal_id'] } },
+    { name: 'set_starting_balance', description: 'Set the starting balance in USD (money the person already has).', input_schema: { type: 'object', properties: { usd: { type: 'number' } }, required: ['usd'] } },
+    { name: 'set_prayer_buffer', description: 'Set how many minutes are reserved before and after each prayer.', input_schema: { type: 'object', properties: { before: { type: 'integer', minimum: 0, maximum: 60 }, after: { type: 'integer', minimum: 0, maximum: 60 } } } },
+    { name: 'set_night_prayer', description: 'Turn the night prayer (qiyam) block on or off and set its times.', input_schema: { type: 'object', properties: { on: { type: 'boolean' }, start: HM, end: HM } } },
+    { name: 'edit_task', description: "Change a task's title, time, period or goal.", input_schema: { type: 'object', properties: { task_id: { type: 'string' }, title: { type: 'string' }, start: HM, end: HM, period: P, weekly_goal_id: { type: 'string' } }, required: ['task_id'] } },
     { name: 'remove_routine', description: 'Stop a daily routine task.', input_schema: { type: 'object', properties: { routine_id: { type: 'string' } }, required: ['routine_id'] } },
     { name: 'complete_task', description: 'Mark a task done (or not done).', input_schema: { type: 'object', properties: { task_id: { type: 'string' }, done: { type: 'boolean' } }, required: ['task_id'] } },
     { name: 'remove_task', description: 'Delete a task from today.', input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] } },
@@ -114,13 +119,12 @@ Ground every answer in the app data below. You can control the whole app with th
     { name: 'add_income', description: 'Log income. Without wallet_id it is split across wallets when splitting is on.', input_schema: { type: 'object', properties: { amount: { type: 'number' }, currency: { type: 'string', enum: ['USD', 'local'] }, rate: { type: 'number' }, note: { type: 'string' }, wallet_id: { type: 'string' } }, required: ['amount', 'currency'] } },
     { name: 'add_goal', description: 'Add a journey goal.', input_schema: { type: 'object', properties: { title: { type: 'string' }, metric: { type: 'string', enum: ['manual', 'money'] }, target: { type: 'number' }, unit: { type: 'string' } }, required: ['title'] } },
     { name: 'update_goal_progress', description: 'Set the current value of a manual journey goal.', input_schema: { type: 'object', properties: { goal_id: { type: 'string' }, current: { type: 'number' } }, required: ['goal_id', 'current'] } },
-    { name: 'add_phase_goal', description: 'Add a goal to a phase (1-6), optionally with tasks.', input_schema: { type: 'object', properties: { phase: { type: 'integer', minimum: 1, maximum: 6 }, title: { type: 'string' }, goal_id: { type: 'string' }, tasks: { type: 'array', items: { type: 'string' } } }, required: ['phase', 'title'] } },
     { name: 'delete_transaction', description: 'Delete a money entry.', input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
     { name: 'set_exchange_rate', description: 'Set the local currency code and/or how many local units equal 1 USD.', input_schema: { type: 'object', properties: { rate: { type: 'number' }, currency: { type: 'string' } } } },
     { name: 'add_wallet', description: 'Create a wallet (e.g. Charity 10%). Turns wallet splitting on.', input_schema: { type: 'object', properties: { name: { type: 'string' }, percent: { type: 'number' } }, required: ['name'] } },
     { name: 'edit_wallet', description: "Rename a wallet, change its share, or delete it.", input_schema: { type: 'object', properties: { wallet_id: { type: 'string' }, name: { type: 'string' }, percent: { type: 'number' }, delete: { type: 'boolean' } }, required: ['wallet_id'] } },
     { name: 'set_wallet_split', description: 'Turn splitting income across wallets on or off.', input_schema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'] } },
-    { name: 'set_prayer_time', description: "Set today's time for a prayer; the difference from the calculated time applies every day.", input_schema: { type: 'object', properties: { prayer: { type: 'string', enum: ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'] }, time: HM }, required: ['prayer', 'time'] } },
+    { name: 'set_prayer_time', description: "Set today's time for a prayer; the difference from the calculated time applies every day.", input_schema: { type: 'object', properties: { prayer: { type: 'string', enum: ['fajr', 'duha', 'dhuhr', 'asr', 'maghrib', 'isha'] }, time: HM }, required: ['prayer', 'time'] } },
     { name: 'update_settings', description: 'Change settings.', input_schema: { type: 'object', properties: { name: { type: 'string' }, language: { type: 'string', enum: ['auto', 'ar', 'en'] }, min_done_tasks: { type: 'integer' }, min_focus_minutes: { type: 'integer' }, daily_focus_hours: { type: 'number' }, lily_voice: { type: 'boolean' } } } },
     { name: 'open_tab', description: 'Show a screen of the app.', input_schema: { type: 'object', properties: { tab: { type: 'string', enum: ['today', 'journey', 'money', 'progress', 'lily'] } }, required: ['tab'] } },
     { name: 'set_period_title', description: 'Name what a day period is for, e.g. "Deep work".', input_schema: { type: 'object', properties: { period: P, title: { type: 'string' } }, required: ['period', 'title'] } }
@@ -129,18 +133,23 @@ Ground every answer in the app data below. You can control the whole app with th
     const k = a.date || todayK();
     switch (name) {
       case 'add_task': {
+        const wg = wgoal(a.weekly_goal_id); if (!wg) return ['', 'not added: ask which weekly goal this task serves (or create one with add_weekly_goal)'];
         const s0 = toM(a.start), e0 = s0 != null ? toM(a.end) : null;
-        const p = s0 != null ? periodOf(s0) : Number.isInteger(a.period) ? a.period : curPeriod().i;
-        const x = { t: a.title, p, s: s0, e: e0 != null && e0 > s0 ? e0 : null, gid: a.goal_id || '' };
+        if (s0 == null && !Number.isInteger(a.period)) return ['', 'not added: ask when (start and end time, or which period)'];
+        const rb = s0 != null && reservedAt(s0, e0 != null && e0 > s0 ? e0 : null, k); if (rb) return ['', `not added: ${hm(rb.s)}-${hm(rb.e)} is reserved for ${rb.n}; suggest a free time`];
+        const p = s0 != null ? periodOf(s0) : a.period;
+        const x = { t: a.title, p, s: s0, e: e0 != null && e0 > s0 ? e0 : null, gid: wg.gid, wid: wg.id };
         day(k).tasks.push({ id: uid(), ...x, done: false });
         if (a.routine) S.routine.push({ id: uid(), ...x });
         save(); return [L('أضفت: ', 'Added: ') + a.title + (x.s != null ? ' · ' + tRange(x) : ''), 'ok'];
       }
       case 'edit_task': {
         const t = findTask(a.task_id); if (!t) return ['', 'task not found'];
-        if (a.title) t.t = a.title; if (a.goal_id !== undefined) t.gid = a.goal_id;
-        if (a.start !== undefined) { t.s = toM(a.start); if (t.s != null) t.p = periodOf(t.s); else t.e = null }
-        if (a.end !== undefined) t.e = toM(a.end);
+        if (a.title) t.t = a.title; if (a.weekly_goal_id) { const wg = wgoal(a.weekly_goal_id); if (!wg) return ['', 'weekly goal not found']; t.wid = wg.id; t.gid = wg.gid }
+        const ns = a.start !== undefined ? toM(a.start) : t.s, ne = a.end !== undefined ? toM(a.end) : t.e;
+        const rb = ns != null && reservedAt(ns, ne, k); if (rb) return ['', `not changed: ${hm(rb.s)}-${hm(rb.e)} is reserved for ${rb.n}`];
+        if (a.start !== undefined) { t.s = ns; if (t.s != null) t.p = periodOf(t.s); else t.e = null }
+        if (a.end !== undefined) t.e = ne;
         if (Number.isInteger(a.period) && t.s == null) t.p = a.period;
         save(); return [L('عدّلت: ', 'Updated: ') + t.t + (t.s != null ? ' · ' + tRange(t) : ''), 'ok'];
       }
@@ -175,7 +184,14 @@ Ground every answer in the app data below. You can control the whole app with th
       }
       case 'add_goal': { const g = { id: uid(), t: a.title, metric: a.metric === 'money' ? 'money' : 'manual', target: a.target || 0, cur: 0, unit: a.unit || '' }; S.goals.push(g); save(); return [L('هدف جديد: ', 'New goal: ') + a.title, 'ok, id ' + g.id] }
       case 'update_goal_progress': { const g = S.goals.find(x => x.id === a.goal_id); if (!g) return ['', 'goal not found']; g.cur = a.current; save(); return [g.t + ': ' + a.current, 'ok'] }
-      case 'add_phase_goal': { const ph = Math.min(6, Math.max(1, a.phase)) - 1; S.phases[ph].push({ id: uid(), t: a.title, gid: a.goal_id || '', tasks: (a.tasks || []).map(t => ({ id: uid(), t, done: false })) }); save(); return [L('هدف لمرحلة ', 'Goal for ') + PHASES()[ph] + ': ' + a.title, 'ok'] }
+      case 'add_weekly_goal': {
+        if (!S.goals.find(g => g.id === a.goal_id)) return ['', 'journey goal not found; ask which journey goal it serves'];
+        const w = a.week ? Math.min(25, Math.max(0, a.week - 1)) : weekI(); const x = { id: uid(), w, t: a.title, gid: a.goal_id, tasks: (a.tasks || []).map(t => ({ id: uid(), t, done: false })) };
+        S.wgoals.push(x); save(); return [L(`هدف الأسبوع ${w + 1}: `, `Week ${w + 1} goal: `) + a.title, 'ok, id ' + x.id];
+      }
+      case 'set_starting_balance': { S.money.open = num(a.usd); save(); return [L('الرصيد الافتتاحي: ', 'Starting balance: ') + usd(S.money.open, 2), 'ok, balance now ' + moneyTotal().toFixed(2)] }
+      case 'set_prayer_buffer': { if (a.before != null) S.pbuf.b = a.before; if (a.after != null) S.pbuf.a = a.after; save(); return [L(`الصلاة: ${S.pbuf.b} د قبل و${S.pbuf.a} د بعد`, `Prayer: ${S.pbuf.b} min before, ${S.pbuf.a} after`), 'ok'] }
+      case 'set_night_prayer': { if (a.on != null) S.qiyam.on = !!a.on; if (a.start) S.qiyam.s = toM(a.start); if (a.end) S.qiyam.e = toM(a.end); save(); const q = blocks().find(b => b.n === 'qiyam'); return [q ? L('قيام الليل ', 'Night prayer ') + hm(q.s) + '–' + hm(q.e) : L('أوقفت قيام الليل', 'Night prayer off'), 'ok'] }
       case 'set_period_title': { S.periods[a.period] = a.title; save(); return [PERIODS()[a.period] + ': ' + a.title, 'ok'] }
     }
     return ['', 'unknown tool'];
@@ -364,18 +380,21 @@ Ground every answer in the app data below. You can control the whole app with th
 <div id="lyLive" class="sm" style="color:#fff;text-align:center;min-height:20px">${esc(partial)}</div>
 <div class="row xs" style="color:#8A86A0;gap:12px"><span>${ic('flame', 14)} ${L(`${sti.s} يومًا`, `${sti.s} days`)}</span><span>${L('مرحلة', 'Phase')} ${PHASES()[phaseI()]}</span></div>`;
   }
+  // only today's words stay on screen; a new day starts with a clean page
+  function today0() { const d = new Date(); d.setHours(0, 0, 0, 0); return +d }
+  function prune() { const t = today0(), n = S.chat.length; S.chat = S.chat.filter(m => (m.ts || 0) >= t); if (S.chat.length !== n) { hist = []; save() } }
   function msgs() {
-    const m = S.chat.slice(-30);
+    const m = S.chat.filter(x => (x.ts || 0) >= today0()).slice(-40);
     if (!m.length) return `<div class="msg a">${esc(L(`أهلًا${S.name ? ' ' + S.name : ''}، أنا ليلي. قل لي مثلًا: أضف مهمة مراجعة العرض بعد الظهر، أو ابدأ تركيز 25 دقيقة، أو صرفت 300 جنيه على أكل.`, `Hi${S.name ? ' ' + S.name : ''}, I'm Lily. Try: add a task to review the deck this afternoon, start a 25 minute focus, or I spent $12 on food.`))}</div>`;
     return m.map(x => `<div class="msg ${x.r}">${esc(x.t)}</div>`).join('');
   }
   function view() {
+    prune();
     return `<div class="lilyv">
 <div class="row sp" style="width:100%"><h1 style="color:#fff">${L('ليلي', 'Lily')}</h1>
 <button class="ib" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.1);color:#fff" aria-label="${L('مسح المحادثة', 'Clear chat')}" onclick="LILY.clear()">${ic('trash', 18)}</button></div>
 <div id="lyTop" style="display:flex;flex-direction:column;align-items:center;gap:8px">${top()}</div>
 <div class="msgs" id="lyMsgs">${msgs()}</div>
-<div style="flex:1"></div>
 ${typing ? `<form class="say" onsubmit="event.preventDefault();LILY.type()"><input id="lyIn" placeholder="${L('اكتب لليلي…', 'Message Lily…')}" autocomplete="off"><button class="mic" style="width:50px;height:50px" aria-label="${L('إرسال', 'Send')}">${ic('send', 20)}</button></form>` : ''}
 <div class="ctl" id="lyCtl">${ctl()}</div></div>`;
   }
@@ -383,16 +402,16 @@ ${typing ? `<form class="say" onsubmit="event.preventDefault();LILY.type()"><inp
   function ctl() {
     const rec = !live() && st === 'listening';
     return `<button class="ib ${rec ? 'rec' : ''}" aria-label="${rec ? L('أرسل الرسالة الصوتية', 'Send voice message') : L('رسالة صوتية', 'Voice message')}" ${live() ? 'disabled style="opacity:.35"' : ''} onclick="LILY.mic()">${ic(rec ? 'send' : 'mic', 20)}</button>
-<button class="mic call ${live() ? 'live' : ''}" aria-label="${live() ? L('إنهاء المكالمة', 'End call') : L('اتصل بليلي', 'Call Lily')}" onclick="LILY.call()">${ic(live() ? 'hang' : 'phone', 28)}</button>
+<button class="mic call ${live() ? 'live' : ''}" aria-label="${live() ? L('إنهاء المكالمة', 'End call') : L('اتصل بليلي', 'Call Lily')}" onclick="LILY.call()">${ic('wave', 30)}</button>
 <button class="ib" aria-label="${typing ? L('إخفاء لوحة المفاتيح', 'Hide keyboard') : L('اكتب', 'Type')}" ${live() ? 'disabled style="opacity:.35"' : ''} onclick="LILY.kbd()">${ic('kbd', 20)}</button>`;
   }
   function paintTop() { const t = $('lyTop'); if (t) t.innerHTML = top(); const c = $('lyCtl'); if (c) c.innerHTML = ctl() }
   function paintLive() { const e = $('lyLive'); if (e) e.textContent = partial }
-  function paintMsgs() { const e = $('lyMsgs'); if (!e) return; e.innerHTML = msgs(); scrollTo(0, document.body.scrollHeight) }
+  function paintMsgs() { const e = $('lyMsgs'); if (!e) return; e.innerHTML = msgs(); e.scrollTop = e.scrollHeight }
 
   window.LILY = {
     view, send,
-    after() { scrollTo(0, document.body.scrollHeight); if (typing) { const i = $('lyIn'); i && i.focus() } },
+    after() { const e = $('lyMsgs'); if (e) e.scrollTop = e.scrollHeight; if (typing) { const i = $('lyIn'); i && i.focus() } },
     tap() { if (live()) return; if (st === 'speaking') stopSpeak(), setSt('idle'); else if (st === 'idle') liveStart() },
     mic() { if (live()) return; if (st === 'listening') stopListen(); else { stopSpeak(); listen() } },
     call() { if (live()) liveEnd(); else liveStart() },

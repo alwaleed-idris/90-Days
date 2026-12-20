@@ -1,4 +1,4 @@
-name: 6 Months APK
+name: Aura APK
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk six-months-1.0.${{ github.run_number }}.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk aura-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -45,7 +45,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-1.0.${{ github.run_number }}
-          name: 6 أشهر · 6 Months 1.0.${{ github.run_number }}
+          name: Aura 1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ github.ref_name != 'master' }}
           files: six-months-*.apk

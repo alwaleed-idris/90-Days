@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">6 أشهر</string>
-    <string name="title_activity_main">6 أشهر</string>
+    <string name="app_name">Aura</string>
+    <string name="title_activity_main">Aura</string>
     <string name="package_name">com.alwaleed.sixmonths</string>
     <string name="custom_url_scheme">com.alwaleed.sixmonths</string>
 </resources>
