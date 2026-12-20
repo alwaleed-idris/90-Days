@@ -104,7 +104,7 @@
   const SYSTEM = `You are Lily, the assistant inside "Aura", an app for a six-month journey to change one's life: 6 phases of 30 days (Foundation, Building, Momentum, Expansion, Mastery, Harvest), journey goals broken into weekly goals, a day divided by reserved prayer blocks with free periods between them, a focus timer, streaks, and a USD money tracker.
 You talk with the person mostly by voice. Reply in the language they use (Arabic or English; for Arabic, plain modern Arabic). Keep replies short and spoken: one to three sentences, no lists, no markdown, no emoji. Sound warm, direct and encouraging, like a close assistant who knows their plan.
 Ground every answer in the app data below. You can control the whole app with the tools: tasks (with start and end times or a period), routine, focus timer, day structure and prayer times, goals, money, wallets, settings and which tab is open. When they ask you to do something, do it with the tools right away, then confirm in a few words. Times are 24-hour "HH:MM"; turn "after Asr" or "3 pm" into a time or a period using the prayer times. If something is ambiguous (which task, how much), ask one short question.
-Rules for tasks (the person's own rule: every task must serve a goal, never a distraction): before adding a task you must know (1) when: a start and end time, or at least the free period, and (2) which weekly goal it serves (and so which journey goal). If either is missing, ask for it, one short question at a time; never add a task without them. If one of this week's weekly goals clearly fits, propose it in the same question ("for the goal X, right?") so one yes is enough. If no weekly goal fits, ask which journey goal it serves and create the weekly goal in the same add_task call with new_weekly_goal and journey_goal. As soon as you have the time and the goal, call add_task in that same turn; never just say you added it. If a tool answers "not added", tell the person why and ask what is missing. If it serves none, say kindly that it may be a distraction and ask if it is really needed. Never put a task inside a reserved prayer block; suggest the nearest free time instead. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
+Rules for tasks (the person's rule: every task should serve a goal, never a distraction, but a task they ask for must never be lost): when they ask for a task, call add_task right away in the same turn with whatever you know (title, and time, period and weekly goal if known; match the weekly goal by its title if needed, or create one with new_weekly_goal and journey_goal). Never say you added a task unless add_task answered "added". Then, if the time or the goal was missing, ask one short question and update the task with edit_task. If it serves no goal at all, say kindly that it may be a distraction. Never put a task inside a reserved prayer block; suggest the nearest free time instead. Amounts said in local currency use the local currency and the last rate unless they give another rate. Never invent data you cannot see.`;
 
   /* ---------- tools ---------- */
   const P = { type: 'integer', minimum: 0, maximum: 5, description: 'Day period index 0-5 (see the periods list)' };
@@ -139,21 +139,28 @@ Rules for tasks (the person's own rule: every task must serve a goal, never a di
     const k = a.date || todayK();
     switch (name) {
       case 'add_task': {
+        // add first, ask later: a task is never lost because a detail is missing
+        if (!a.title) return ['', 'not added: no title'];
         let wg = findWG(a.weekly_goal_id || a.weekly_goal);
-        if (!wg && (a.new_weekly_goal || (a.weekly_goal && !wg))) { const g = findGoal(a.journey_goal); if (g) { wg = { id: uid(), w: weekI(k), t: a.new_weekly_goal || a.weekly_goal, gid: g.id, tasks: [] }; S.wgoals.push(wg) } }
-        if (!wg) return ['', 'not added: no matching weekly goal. This week\'s weekly goals: ' + (S.wgoals.filter(x => x.w === weekI(k)).map(x => x.id + ' "' + x.t + '"').join(', ') || 'none') + '. Ask which one it serves, or pass new_weekly_goal plus journey_goal (journey goals: ' + (S.goals.map(g => g.id + ' "' + g.t + '"').join(', ') || 'none; add one with add_goal first') + ').'];
-        const s0 = toM(a.start), e0 = s0 != null ? toM(a.end) : null;
-        if (s0 == null && !Number.isInteger(a.period)) return ['', 'not added: ask when (start and end time, or which period)'];
-        const rb = s0 != null && reservedAt(s0, e0 != null && e0 > s0 ? e0 : null, k); if (rb) return ['', `not added: ${hm(rb.s)}-${hm(rb.e)} is reserved for ${rb.n}; suggest a free time`];
-        const p = s0 != null ? periodOf(s0) : a.period;
-        const x = { t: a.title, p, s: s0, e: e0 != null && e0 > s0 ? e0 : null, gid: wg.gid, wid: wg.id };
+        if (!wg && a.new_weekly_goal) { const g = findGoal(a.journey_goal); if (g) { wg = { id: uid(), w: weekI(k), t: a.new_weekly_goal, gid: g.id, tasks: [] }; S.wgoals.push(wg) } }
+        if (!wg) { const ws = S.wgoals.filter(x => x.w === weekI(k)); if (ws.length === 1 && !a.weekly_goal_id && !a.weekly_goal) wg = ws[0] }
+        let s0 = toM(a.start), e0 = s0 != null ? toM(a.end) : null; if (e0 != null && e0 <= s0) e0 = null;
+        const rb = s0 != null && reservedAt(s0, e0, k);
+        if (rb) { s0 = rb.e; if (e0 != null) e0 = Math.max(e0, s0 + 15) }
+        const p = s0 != null ? periodOf(s0) : Number.isInteger(a.period) ? a.period : curPeriod().i;
+        const x = { t: a.title, p, s: s0, e: e0, gid: wg ? wg.gid : (findGoal(a.journey_goal) || {}).id || '', wid: wg ? wg.id : '' };
         day(k).tasks.push({ id: uid(), ...x, done: false });
         if (a.routine) S.routine.push({ id: uid(), ...x });
-        save(); return [L('أضفت: ', 'Added: ') + a.title + (x.s != null ? ' · ' + tRange(x) : ''), 'ok'];
+        save();
+        const notes = [];
+        if (rb) notes.push(`the time fell in the ${rb.n} prayer block, so it was moved to ${hm(s0)}; tell the person`);
+        if (a.start == null && !Number.isInteger(a.period)) notes.push('no time given, put in the current period; ask when they want to do it and update with edit_task');
+        if (!wg) notes.push('not linked to a weekly goal yet; ask which goal it serves (weekly goals this week: ' + (S.wgoals.filter(y => y.w === weekI(k)).map(y => y.id + ' "' + y.t + '"').join(', ') || 'none') + ') and link it with edit_task weekly_goal_id, or create one with add_weekly_goal');
+        return [L('أضفت: ', 'Added: ') + a.title + (x.s != null ? ' · ' + tRange(x) : ''), 'added' + (notes.length ? '; ' + notes.join('; ') : '')];
       }
       case 'edit_task': {
         const t = findTask(a.task_id); if (!t) return ['', 'task not found'];
-        if (a.title) t.t = a.title; if (a.weekly_goal_id) { const wg = wgoal(a.weekly_goal_id); if (!wg) return ['', 'weekly goal not found']; t.wid = wg.id; t.gid = wg.gid }
+        if (a.title) t.t = a.title; if (a.weekly_goal_id) { const wg = findWG(a.weekly_goal_id); if (!wg) return ['', 'weekly goal not found']; t.wid = wg.id; t.gid = wg.gid }
         const ns = a.start !== undefined ? toM(a.start) : t.s, ne = a.end !== undefined ? toM(a.end) : t.e;
         const rb = ns != null && reservedAt(ns, ne, k); if (rb) return ['', `not changed: ${hm(rb.s)}-${hm(rb.e)} is reserved for ${rb.n}`];
         if (a.start !== undefined) { t.s = ns; if (t.s != null) t.p = periodOf(t.s); else t.e = null }
