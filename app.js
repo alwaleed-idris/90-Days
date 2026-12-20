@@ -218,8 +218,9 @@ function render() {
   const ps = petState();
   $('nav').innerHTML = `<nav class="tabs g" aria-label="${L('التنقل', 'Navigation')}">
 ${navB('today', L('اليوم', 'Today'))}${navB('journey', L('الرحلة', 'Journey'))}
-<button class="lily" aria-label="${L('ليلي', 'Lily')}" onclick="go('lily')">${PET.svg({ ...ps, size: 56, still: true })}</button>
-${navB('money', L('المال', 'Money'))}${navB('progress', L('تقدّمي', 'Progress'))}</nav>`;
+<button class="lily ${window.LILY && LILY.isLive() ? 'live' : ''}" id="navLily" aria-label="${window.LILY && LILY.isLive() ? L('افتح صفحة ليلي', 'Open Lily') : L('تحدّث مع ليلي', 'Talk to Lily')}" onclick="LILY.navTap()">${PET.svg({ ...ps, size: 88, still: true, talking: window.LILY && LILY.isLive() })}</button>
+${navB('money', L('المال', 'Money'))}${navB('progress', L('تقدّمي', 'Progress'))}</nav><div id="lyPill"></div>`;
+  if (window.LILY) LILY.paintPill();
   if (tab === 'lily') LILY.after();
 }
 const navB = (t, n) => `<button class="${tab === t ? 'on' : ''}" ${tab === t ? 'aria-current="page"' : ''} onclick="go('${t}')">${ic(t, 24)}${n}</button>`;
